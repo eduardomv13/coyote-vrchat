@@ -21,7 +21,7 @@ TEXTURE_PY = PKG / "Tools~" / "make_textures.py"
 EXAMPLE = PKG / "Tools~" / "ctrl.example.json"
 
 SCALARS = ["PW", "PH", "ROW_A", "ROW_B", "ROW_F", "BAR_X0", "BAR_X1", "MINUS_X", "PLUS_X",
-           "CELL_W", "CELL_H", "BTN_DN_X", "BTN_UP_X"]
+           "CELL_W", "CELL_H", "BTN_DN_X", "BTN_UP_X", "ZERO_X", "ZERO_R"]
 ARRAYS = ["DIG_X", "FDIG_X"]
 
 
@@ -131,6 +131,11 @@ class LayoutMatchesTextureScript(unittest.TestCase):
         for name in ARRAYS:
             self.assertEqual(cs_array(cs, name), [float(x) for x in py[name]], name)
 
+    def test_the_letter_buttons_fit_between_the_border_and_the_minus_buttons(self):
+        py = py_constants(TEXTURE_PY)
+        self.assertGreater(py["ZERO_X"] - py["ZERO_R"], -py["PW"] / 2 + 0.005, "ring clear of the plate border")
+        self.assertLess(py["ZERO_X"] + py["ZERO_R"], py["MINUS_X"] - py["PAD_R"] - 0.005, "ring clear of the - button")
+
 
 class BoostCap(unittest.TestCase):
     """The +30 cap of the slider is a safety feature. The simulator replays a frozen export of the controller, and Python cannot
@@ -168,15 +173,41 @@ class BoostCap(unittest.TestCase):
                 st = states["Boost +%d" % (k * self.step)]
                 drivers = [(d["type"], d["name"], d.get("src") or None, d["value"]) for d in st["drivers"]]
                 expected = [("Copy", val, base, 0)] + ([("Add", val, None, k * self.step)] if k else []) + \
-                           [("Set", "CoyotePad/Boost%s_f" % ch, None, k * self.step)]
+                           [("Set", "CoyotePad/Boost%s_f" % ch, None, k * self.step), ("Copy", "Coyote" + ch, val, 0)]
                 self.assertEqual(drivers, expected, "%s Boost +%d" % (ch, k * self.step))
-                ups = [t for t in st["transitions"] if t["to"] == "Boost +%d" % ((k + 1) * self.step)]
-                self.assertEqual(len(ups), 1 if k < steps else 0, "%s Boost +%d: up transitions" % (ch, k * self.step))
-                for t in ups:
-                    conds = {(c["p"], c["mode"]): c["thr"] for c in t["conds"]}
-                    self.assertAlmostEqual(conds[(stretch, "Greater")], self.smin + span * ((k + 1) - 0.5 + self.hyst) / steps, places=4)
-                    # the boost stops where base + boost would pass 200
-                    self.assertEqual(conds[(base, "Less")], 201 - self.step * (k + 1))
+                # straight to every higher level: one transition for "the grip is in that level's range", one more (below the
+                # top) for "it is beyond it but the next level would pass 200"
+                for j in range(k + 1, steps + 1):
+                    ups = [t for t in st["transitions"] if t["to"] == "Boost +%d" % (j * self.step)]
+                    self.assertEqual(len(ups), 1 if j == steps else 2, "%s Boost +%d -> +%d" % (ch, k * self.step, j * self.step))
+                    for n, t in enumerate(ups):
+                        conds = {(c["p"], c["mode"]): c["thr"] for c in t["conds"]}
+                        begins = j if n == 0 else j + 1
+                        self.assertAlmostEqual(conds[(stretch, "Greater")], self.smin + span * (begins - 0.5 + self.hyst) / steps, places=4)
+                        # a level is only reachable while base + boost stays at or below 200
+                        self.assertEqual(conds[(base, "Less")], 201 - self.step * j)
+                        if n == 1:
+                            self.assertEqual(conds[(base, "Greater")], 200 - self.step * (j + 1))
+                downs = {t["to"] for t in st["transitions"] if t["to"].startswith("Boost +")
+                         and int(t["to"].split("+")[1]) < k * self.step}
+                self.assertEqual(downs, {"Boost +%d" % (j * self.step) for j in range(k)})
+
+    def test_every_driver_that_changes_a_value_also_writes_the_osc_parameter(self):
+        for layer in self.export["layers"]:
+            for st in layer["states"]:
+                if layer["layer"] == "CoyotePad_Mirror":
+                    continue
+                for ch in "AB":
+                    val, osc = "CoyotePad/Val" + ch, "Coyote" + ch
+                    if any(d["name"] == val for d in st["drivers"]):
+                        self.assertTrue(any(d["name"] == osc for d in st["drivers"]), "%s %s" % (layer["layer"], st["name"]))
+
+    def test_each_channel_has_its_own_zero_button_layer(self):
+        for ch in "AB":
+            layer = next(l for l in self.export["layers"] if l["layer"] == "CoyotePad_Zero" + ch)
+            zero = next(s for s in layer["states"] if s["name"] == "Zero")
+            sets = {d["name"]: d["value"] for d in zero["drivers"] if d["type"] == "Set"}
+            self.assertEqual(sets, {"CoyotePad/Val" + ch: 0, "CoyotePad/Base" + ch: 0, "Coyote" + ch: 0, "CoyoteZero" + ch: 1})
 
     def test_zero_and_stop_latch_a_held_grip_and_a_one_frame_grab_changes_nothing(self):
         for ch in "AB":
@@ -186,7 +217,8 @@ class BoostCap(unittest.TestCase):
                 if name != "Hold" and not name.startswith("Boost +"):
                     continue
                 latch = sorted(c["p"] for t in st["transitions"] if t["to"] == "Latched" for c in t["conds"] if c["mode"] == "If")
-                self.assertEqual(latch, ["CoyotePad/Zero", "CoyoteStop"], "%s %s: Zero and STOP must latch" % (ch, name))
+                self.assertEqual(latch, sorted(["CoyotePad/Zero", "CoyoteStop", "CoyotePad/%sZero_TouchOthers" % ch,
+                                                "CoyotePad/%sZero_TouchSelf" % ch]), "%s %s: Zero, STOP and 0 must latch" % (ch, name))
             hold = states["Hold"]["transitions"]
             self.assertEqual(hold[0]["to"], "Idle", "Hold: letting go again comes first")
             self.assertEqual(sorted((c["p"], c["mode"]) for c in hold[0]["conds"]), sorted([(grabbed, "IfNot"), (posed, "IfNot")]))
@@ -205,13 +237,30 @@ class BoostCap(unittest.TestCase):
             self.assertEqual(text, expected, "label %s of the bar scale" % i)
 
 
+class DpsSensorsMatchTheProgram(unittest.TestCase):
+    def test_the_radius_and_the_parameter_names_match(self):
+        from coyote_vrc import dps
+        cs = LAYOUT_CS.read_text(encoding="utf-8")
+        self.assertAlmostEqual(cs_scalar(cs, "DPS_RADIUS"), dps.SENSOR_RADIUS_M, places=6)
+        sensors = (PKG / "Editor" / "DpsSensors.cs").read_text(encoding="utf-8")
+        self.assertIn('Prefix = "%s"' % dps.PREFIX, sensors)
+        for kind in dps.KINDS:
+            self.assertRegex(sensors, r'n = "%s"' % kind)
+
+    def test_the_zero_button_parameters_match_the_program(self):
+        from coyote_vrc.settings import Settings
+        cs = LAYOUT_CS.read_text(encoding="utf-8")
+        s = Settings()
+        self.assertIn('P_ZEROA = "%s", P_ZEROB = "%s"' % (s.osc_param_zero_a, s.osc_param_zero_b), cs)
+
+
 class ControllerSimulator(unittest.TestCase):
     def test_simulator_passes_on_the_example_export(self):
         sim = PKG / "Tools~" / "simulate_controller.py"
         res = subprocess.run([sys.executable, "-I", str(sim), str(EXAMPLE)], capture_output=True, text=True, timeout=120)
         self.assertEqual(res.returncode, 0, res.stdout[-3000:] + res.stderr[-1000:])
         self.assertIn("FAILURES: 0", res.stdout)
-        self.assertGreaterEqual(res.stdout.count("PASS "), 137)      # 55 before the boost slider (0.3.0), 99 before the Latched state, 128 before the ceiling was checked on both channels
+        self.assertGreaterEqual(res.stdout.count("PASS "), 180)      # 137 before the zero buttons and the direct slider
 
 
 if __name__ == "__main__":

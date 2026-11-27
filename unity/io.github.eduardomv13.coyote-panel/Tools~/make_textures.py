@@ -48,11 +48,11 @@ W, H = int(PW * PPM), int(PH * PPM)
 ROW_A, ROW_B, ROW_F, TITLE_Y = 0.075, -0.015, -0.105, 0.145
 BAR_X0, BAR_X1 = -0.12, 0.08
 MINUS_X, PLUS_X, PAD_R = -0.155, 0.115, 0.024
-LABEL_X = -0.222
 DIG_X = [0.165, 0.195, 0.225]
 FDIG_X = [-0.045, -0.015, 0.015]
 CELL_W, CELL_H = 0.028, 0.044
 BTN_DN_X, BTN_UP_X, BTN_R = -0.13, 0.14, 0.03
+ZERO_X, ZERO_R = -0.216, 0.024
 
 
 def px(x, y):
@@ -89,9 +89,8 @@ def pad(cx, cy, r, plus):
         d.line([a, b], fill=GOLD_HI, width=9)
 
 
-def row_bar(y, label):
-    lx, ly = px(LABEL_X, y)
-    d.text((lx, ly), label, font=font(0.042), fill=GOLD_HI, anchor="mm")
+def row_bar(y):
+    zero_button(y)
     pad(MINUS_X, y, PAD_R, False)
     pad(PLUS_X, y, PAD_R, True)
     x0, y0 = px(BAR_X0, y + 0.008)
@@ -108,8 +107,17 @@ def row_bar(y, label):
     inset(sum(DIG_X) / 3, y, CELL_W * 3 + 0.006, CELL_H + 0.006)
 
 
-row_bar(ROW_A, "A")
-row_bar(ROW_B, "B")
+def zero_button(y):
+    """The ring of a channel's letter button. The A / B itself is not drawn here: it is a 3D relief (PanelAssets.cs)."""
+    x0, y0 = px(ZERO_X - ZERO_R, y + ZERO_R)
+    x1, y1 = px(ZERO_X + ZERO_R, y - ZERO_R)
+    d.ellipse([x0, y0, x1, y1], fill=INSET, outline=GOLD, width=4)
+    tx_, ty_ = px(ZERO_X, y - ZERO_R - 0.012)
+    d.text((tx_, ty_), "ZERO", font=font(0.014), fill=GOLD, anchor="mm")
+
+
+row_bar(ROW_A)
+row_bar(ROW_B)
 
 # frequency
 inset((FDIG_X[0] + FDIG_X[2]) / 2, ROW_F, CELL_W * 3 + 0.006, CELL_H + 0.006)

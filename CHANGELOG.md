@@ -4,6 +4,22 @@ Every version has a number and its own [GitHub release](https://github.com/eduar
 `vMAJOR.MINOR.PATCH`). Old releases are never removed or replaced: a new version is a new release. The in-game panel for
 Unity (`unity/`) has its own version number, listed in [its changelog](unity/io.github.eduardomv13.coyote-panel/CHANGELOG.md).
 
+## Unreleased
+
+- **Much shorter delay from a click to the device.** A change (window, VRChat, AI, shock, DPS) now wakes the Bluetooth
+  loop, which sends it at once (at least 30 ms after the previous packet) instead of waiting for the next 100 ms tick;
+  the first step of a rise goes out immediately (the rise limit still holds on average); an increase held back for the
+  device's answer is sent the moment it arrives; the answer timeout is 0.25 s (was 0.5 s); the battery read no longer
+  holds a packet back; and Windows 11 is asked for a short (about 15 ms) Bluetooth connection interval. *Instant send* on
+  the Bluetooth card switches the early sending off.
+- **Zero one channel**: the new `CoyoteZeroA` / `CoyoteZeroB` parameters (the panel's A / B **ZERO** buttons) put that channel at 0
+  at once, including a level set in the window or a running shock.
+- **DPS penetration tab** (SPS3): the distance to another player's socket or plug drives the frequency (10–100 Hz at the
+  panel's power) or the power (50–100 % of the panel's, silent while nothing is connected). Needs the new DPS sensors of
+  the Unity package. Always starts off. Not tried in VRChat with a second player yet.
+- `tools/send_test_osc.py --dps` (a fake partner) and `--zero`.
+- 384 automated tests (it was 327).
+
 ## 1.4.0 (2026-11-06)
 
 - **A slider for each channel.** The *Safety limits* card now has a *Channel A ceiling* and a *Channel B ceiling* slider

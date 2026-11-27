@@ -6,6 +6,7 @@
 //
 // OSC contract with the PC program (coyote-vrchat):
 //   CoyoteA / CoyoteB : float 0-1 (= panel value / 200)    CoyoteFreq : int Hz (1-100, default 50)    CoyoteStop : bool
+//   CoyoteZeroA / CoyoteZeroB : bool, true = that channel to 0 right now (the A / B letter buttons, "ZERO")
 using System.Collections.Generic;
 using nadena.dev.modular_avatar.core;
 using UnityEditor;
@@ -177,6 +178,8 @@ namespace CoyotePanel.Editor
             AddTouch(content, "B_Plus", new Vector3(PLUS_X, ROW_B, tz), TB_BPLUS, selfTag, tr);
             AddTouch(content, "F_Down", new Vector3(BTN_DN_X, ROW_F, tz), TB_DN, selfTag, tr);
             AddTouch(content, "F_Up", new Vector3(BTN_UP_X, ROW_F, tz), TB_UP, selfTag, tr);
+            AddTouch(content, "A_Zero", new Vector3(ZERO_X, ROW_A, tz), TB_AZERO, selfTag, tr);
+            AddTouch(content, "B_Zero", new Vector3(ZERO_X, ROW_B, tz), TB_BZERO, selfTag, tr);
 
             // ------------------------------------------------ animator FX
             var ctrl = PanelController.Build(dir + "/CoyotePanel_FX.controller");
@@ -197,6 +200,8 @@ namespace CoyotePanel.Editor
                 Par(P_B, ParameterSyncType.Float, true, 0f),
                 Par(P_FREQ, ParameterSyncType.Int, false, 50f),
                 Par(P_STOP, ParameterSyncType.Bool, true, 0f),
+                Par(P_ZEROA, ParameterSyncType.Bool, true, 0f),
+                Par(P_ZEROB, ParameterSyncType.Bool, true, 0f),
                 // numbers shown on the plate (everyone sees them)
                 Par(P_VALA, ParameterSyncType.Int, false, 0f),
                 Par(P_VALB, ParameterSyncType.Int, false, 0f),

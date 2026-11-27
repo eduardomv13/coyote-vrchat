@@ -14,6 +14,8 @@ namespace CoyotePanel.Editor
         public static readonly float[] FDIG_X = { -0.045f, -0.015f, 0.015f };   // hundreds, tens, ones (ones is always 0)
         public const float CELL_W = 0.028f, CELL_H = 0.044f;
         public const float BTN_DN_X = -0.13f, BTN_UP_X = 0.14f;
+        public const float ZERO_X = -0.216f;       // the raised A / B: each letter is that channel's ZERO button
+        public const float ZERO_R = 0.024f;        // radius of its printed ring (the same as the -/+ buttons)
 
         public const float Z_FACE = -0.0015f;      // digits almost flush with the plate (less parallax)
         public const float RELIEF_D = 0.003f;      // height of the gold reliefs (-/+ and arrows)
@@ -25,6 +27,11 @@ namespace CoyotePanel.Editor
         public const float NEEDLE_W = 0.004f, NEEDLE_H = 0.056f, NEEDLE_D = 0.010f; // thin boost marker (not grabbable)
         public const float Z_NEEDLE = -0.007f;
         public const float BODY_D = 0.034f;
+
+        // DPS sensors (DpsSensors.cs): the radius of every contact receiver they add to a socket. The PC program turns the
+        // proximity readings into distances with it, so it MUST match SENSOR_RADIUS_M in coyote_vrc/dps.py
+        // (tests/test_unity_package.py checks it).
+        public const float DPS_RADIUS = 0.5f;
 
         // PhysBone grips. Each grip is ONE bone lying along the bar whose ROOT is PB_ROOT_DISTANCE to the left of the bar.
         // VRChat's stretch follows the DISTANCE between the root and the hand, so with a short bone any pull away from
@@ -61,8 +68,9 @@ namespace CoyotePanel.Editor
         public const string RootName = "Coyote Panel";
 
         // OSC contract with the PC program (coyote-vrchat): CoyoteA/CoyoteB float 0-1 (= value/200),
-        // CoyoteFreq int Hz (1-100, default 50), CoyoteStop bool.
+        // CoyoteFreq int Hz (1-100, default 50), CoyoteStop bool, CoyoteZeroA/CoyoteZeroB bool (true = that channel to 0 now).
         public const string P_A = "CoyoteA", P_B = "CoyoteB", P_FREQ = "CoyoteFreq", P_STOP = "CoyoteStop";
+        public const string P_ZEROA = "CoyoteZeroA", P_ZEROB = "CoyoteZeroB";
         // The numbers shown on the plate (synced, so everyone sees them)
         public const string P_VALA = "CoyotePad/ValA", P_VALB = "CoyotePad/ValB";
         public const string P_VALA_F = "CoyotePad/ValA_f", P_VALB_F = "CoyotePad/ValB_f", P_FREQ_F = "CoyotePad/Freq_f";
@@ -83,7 +91,8 @@ namespace CoyotePanel.Editor
         public const string TB_AMINUS = "CoyotePad/AMinus", TB_APLUS = "CoyotePad/APlus";
         public const string TB_BMINUS = "CoyotePad/BMinus", TB_BPLUS = "CoyotePad/BPlus";
         public const string TB_UP = "CoyotePad/Up", TB_DN = "CoyotePad/Dn";
-        public static readonly string[] AllButtons = { TB_AMINUS, TB_APLUS, TB_BMINUS, TB_BPLUS, TB_DN, TB_UP };
+        public const string TB_AZERO = "CoyotePad/AZero", TB_BZERO = "CoyotePad/BZero";
+        public static readonly string[] AllButtons = { TB_AMINUS, TB_APLUS, TB_BMINUS, TB_BPLUS, TB_DN, TB_UP, TB_AZERO, TB_BZERO };
         public static string TouchSelf(string button) { return button + "_TouchSelf"; }
         public static string TouchOthers(string button) { return button + "_TouchOthers"; }
         public const string P_SHOW = "CoyotePad/Show", P_ANCHOR = "CoyotePad/Anchor", P_ZERO = "CoyotePad/Zero";
@@ -92,5 +101,6 @@ namespace CoyotePanel.Editor
         // click blendshapes on the static mesh
         public const string BS_AMINUS = "Press_AMinus", BS_APLUS = "Press_APlus", BS_BMINUS = "Press_BMinus", BS_BPLUS = "Press_BPlus";
         public const string BS_DN = "Press_Dn", BS_UP = "Press_Up";
+        public const string BS_AZERO = "Press_AZero", BS_BZERO = "Press_BZero";
     }
 }

@@ -1,4 +1,4 @@
-// The FX animator controller of the panel: 14 layers, all with Write Defaults on, merged into the avatar by Modular Avatar.
+// The FX animator controller of the panel: 17 layers, all with Write Defaults on, merged into the avatar by Modular Avatar.
 //
 // Two things learned the hard way in VRChat, both respected below:
 //  * When animating a vector property you must animate ALL its components (material._MainTex_ST.x/y/z/w,
@@ -30,7 +30,7 @@ namespace CoyotePanel.Editor
             void B(string n) { c.AddParameter(new AnimatorControllerParameter { name = n, type = AnimatorControllerParameterType.Bool, defaultBool = false }); }
             F(P_A); F(P_B); F(P_STRA); F(P_STRB); F(P_VALA_F); F(P_VALB_F); F(P_FREQ_F); F(P_ONE, 1f); F(P_BOOSTA_F); F(P_BOOSTB_F);
             I(P_FREQ, 50); I(P_VALA); I(P_VALB); I(P_BASEA); I(P_BASEB);
-            B(P_GRABA); B(P_GRABB); B(P_POSEA); B(P_POSEB); B(P_SHOW); B(P_ANCHOR); B(P_ZERO); B(P_STOP);
+            B(P_GRABA); B(P_GRABB); B(P_POSEA); B(P_POSEB); B(P_SHOW); B(P_ANCHOR); B(P_ZERO); B(P_STOP); B(P_ZEROA); B(P_ZEROB);
             foreach (var tb in AllButtons) { B(TouchSelf(tb)); B(TouchOthers(tb)); }
 
             // ---- mirror: synced Int -> local float (blend trees) and -> CoyoteA/B (OSC = value/200)
@@ -46,16 +46,17 @@ namespace CoyotePanel.Editor
                     d.parameters.Add(Copy(P_VALA, P_VALA_F));
                     d.parameters.Add(Copy(P_VALB, P_VALB_F));
                     d.parameters.Add(Copy(P_FREQ, P_FREQ_F));
-                    d.parameters.Add(CopyRange(P_VALA, P_A, 0f, 200f, 0f, 1f));
-                    d.parameters.Add(CopyRange(P_VALB, P_B, 0f, 200f, 0f, 1f));
+                    d.parameters.Add(ToOsc(P_VALA, P_A));
+                    d.parameters.Add(ToOsc(P_VALB, P_B));
                 }
             }
 
             // ---- bars: a BOOST on top of the value set with the -/+ buttons. While the grip is grabbed (or posed = locked in
             //      place) the stretch adds 0..BOOST_MAX to the value the channel had when it was grabbed; letting go gives
             //      that value back
-            TrackLayer(c, "CoyotePad_TrackA", P_GRABA, P_POSEA, P_STRA, P_VALA, P_BASEA, P_BOOSTA_F);
-            TrackLayer(c, "CoyotePad_TrackB", P_GRABB, P_POSEB, P_STRB, P_VALB, P_BASEB, P_BOOSTB_F);
+            //      (every state that changes a value also writes CoyoteA/B itself, so the PC program hears it in the same frame)
+            TrackLayer(c, "CoyotePad_TrackA", P_GRABA, P_POSEA, P_STRA, P_VALA, P_BASEA, P_BOOSTA_F, P_A, TB_AZERO);
+            TrackLayer(c, "CoyotePad_TrackB", P_GRABB, P_POSEB, P_STRB, P_VALB, P_BASEB, P_BOOSTB_F, P_B, TB_BZERO);
 
             // ---- "Show panel": returns the panel to the hand (unlocks it from the world)
             {
@@ -68,13 +69,14 @@ namespace CoyotePanel.Editor
             }
 
             // ---- -/+ buttons per channel (+-10 per touch); they do nothing while that channel's slider is held
-            StepLayer(c, "CoyotePad_StepA", TB_AMINUS, TB_APLUS, P_VALA, P_GRABA, P_POSEA);
-            StepLayer(c, "CoyotePad_StepB", TB_BMINUS, TB_BPLUS, P_VALB, P_GRABB, P_POSEB);
+            StepLayer(c, "CoyotePad_StepA", TB_AMINUS, TB_APLUS, P_VALA, P_GRABA, P_POSEA, P_A);
+            StepLayer(c, "CoyotePad_StepB", TB_BMINUS, TB_BPLUS, P_VALB, P_GRABB, P_POSEB, P_B);
 
             // ---- animated button click (blendshapes on the static mesh)
             PressLayer(c, "CoyotePad_PressA", TB_AMINUS, TB_APLUS, BS_AMINUS, BS_APLUS);
             PressLayer(c, "CoyotePad_PressB", TB_BMINUS, TB_BPLUS, BS_BMINUS, BS_BPLUS);
             PressLayer(c, "CoyotePad_PressF", TB_DN, TB_UP, BS_DN, BS_UP);
+            PressLayer(c, "CoyotePad_PressZ", TB_AZERO, TB_BZERO, BS_AZERO, BS_BZERO);
 
             // ---- safety clamp at the ceiling (200)
             {
@@ -82,8 +84,12 @@ namespace CoyotePanel.Editor
                 var idle = State(sm, "Idle", 0, 0);
                 var ca = State(sm, "ClampA", 1, -1);
                 var cb = State(sm, "ClampB", 1, 1);
-                Driver(ca, true).parameters.Add(SetV(P_VALA, 200f));
-                Driver(cb, true).parameters.Add(SetV(P_VALB, 200f));
+                var da = Driver(ca, true);
+                da.parameters.Add(SetV(P_VALA, 200f));
+                da.parameters.Add(SetV(P_A, 1f));
+                var db = Driver(cb, true);
+                db.parameters.Add(SetV(P_VALB, 200f));
+                db.parameters.Add(SetV(P_B, 1f));
                 var t = Link(idle, ca); t.AddCondition(AnimatorConditionMode.Greater, 200f, P_VALA);
                 t = Link(ca, idle); t.AddCondition(AnimatorConditionMode.Less, 201f, P_VALA);
                 t = Link(idle, cb); t.AddCondition(AnimatorConditionMode.Greater, 200f, P_VALB);
@@ -109,16 +115,28 @@ namespace CoyotePanel.Editor
                 var sm = Layer(c, "CoyotePad_Zero");
                 var idle = State(sm, "Idle", 0, 0);
                 var z = State(sm, "Zero", 1, 0);
+                var off = Driver(idle, true);
+                off.parameters.Add(SetV(P_ZEROA, 0f));
+                off.parameters.Add(SetV(P_ZEROB, 0f));
                 var d = Driver(z, true);
                 d.parameters.Add(SetV(P_VALA, 0f));
                 d.parameters.Add(SetV(P_VALB, 0f));
                 // a slider that is held right now must not give the old value back when it is let go
                 d.parameters.Add(SetV(P_BASEA, 0f));
                 d.parameters.Add(SetV(P_BASEB, 0f));
+                d.parameters.Add(SetV(P_A, 0f));
+                d.parameters.Add(SetV(P_B, 0f));
+                // also tell the PC program to zero both, even if the panel already showed 0 (a level may have been set there)
+                d.parameters.Add(SetV(P_ZEROA, 1f));
+                d.parameters.Add(SetV(P_ZEROB, 1f));
                 var t = Link(idle, z); t.AddCondition(AnimatorConditionMode.If, 0, P_ZERO);
                 t = Link(idle, z); t.AddCondition(AnimatorConditionMode.If, 0, P_STOP);
                 t = Link(z, idle); t.AddCondition(AnimatorConditionMode.IfNot, 0, P_ZERO); t.AddCondition(AnimatorConditionMode.IfNot, 0, P_STOP);
             }
+
+            // ---- the A / B letter buttons ("ZERO"): that channel goes to 0 at once, on the panel and in the PC program
+            ZeroLayer(c, "CoyotePad_ZeroA", TB_AZERO, P_VALA, P_BASEA, P_A, P_ZEROA);
+            ZeroLayer(c, "CoyotePad_ZeroB", TB_BZERO, P_VALB, P_BASEB, P_B, P_ZEROB);
 
             // ---- "Lock in world": FreezeToWorld on the container constraint => it stays at its last world pose
             {
@@ -170,21 +188,26 @@ namespace CoyotePanel.Editor
 
         // The slider is a temporary BOOST on top of the value the channel had when the grip was grabbed.
         //
-        //   Idle --grabbed or posed--> Hold (remembers the value in `baseVal`) --> Boost +0 <-> Boost +2 <-> ... <-> Boost +30
+        //   Idle --grabbed or posed--> Hold (remembers the value in `baseVal`) --> Boost +0, and from then on any Boost -> any Boost
         //   any Boost --neither grabbed nor posed--> Release (puts `baseVal` back) --> Idle
         //   Hold --neither grabbed nor posed--> Idle (a grab that lasted a single frame changes nothing)
-        //   Hold or any Boost --"Zero channels" or STOP--> Latched (adds nothing, whatever the grip does) --neither grabbed nor posed--> Idle
+        //   Hold or any Boost --"Zero channels", STOP or the channel's ZERO button--> Latched (the channel goes to 0 and the
+        //                       grip adds nothing, whatever it does) --neither grabbed nor posed--> Idle
         //
         // Boost +k sets `val` = `baseVal` + k, so the value is never more than BOOST_MAX above what it was. An Animator
-        // condition can only compare a parameter with a constant (not "value + 30"), so instead of computing the sum the
-        // layer walks one step per frame along the chain of Boost states, following the stretch of the grip; each state
-        // writes base + its own boost when it is entered. Letting go restores the remembered value instead of subtracting
-        // (so the ceiling clamp at 200 can never make the value drift).
-        // `boostF` is a local float that always says the current boost (0..BOOST_MAX): the thin marker on the bar follows it.
-        static void TrackLayer(AnimatorController c, string name, string grabbed, string posed, string stretch, string val, string baseVal, string boostF)
+        // condition can only compare a parameter with a constant (not "value + 30"), so every level has its own state, and each
+        // state jumps STRAIGHT to the state of the level where the grip is now (one frame, however far the grip moved): one
+        // transition for "the stretch is in that level's range", and one for "the stretch is beyond it, but the next level would
+        // pass 200". Letting go restores the remembered value instead of subtracting (so the ceiling clamp at 200 can never
+        // make the value drift). `boostF` is a local float that always says the current boost: the thin marker follows it.
+        static void TrackLayer(AnimatorController c, string name, string grabbed, string posed, string stretch, string val,
+                               string baseVal, string boostF, string osc, string zeroButton)
         {
             int steps = BOOST_MAX / BOOST_STEP;
             float span = STR_SRC_MAX - STR_SRC_MIN;
+            // the stretch where level j begins (half way between level j-1 and level j), and the hysteresis around it
+            System.Func<int, float> begins = delegate (int j) { return STR_SRC_MIN + span * (j - 0.5f) / steps; };
+            float hyst = span * BOOST_HYST / steps;
             var sm = Layer(c, name);
             var idle = State(sm, "Idle", 0, 0);
             var hold = State(sm, "Hold", 1, 0);
@@ -196,8 +219,12 @@ namespace CoyotePanel.Editor
             var dr = Driver(rel, true);
             dr.parameters.Add(Copy(baseVal, val));
             dr.parameters.Add(SetV(boostF, 0f));
+            dr.parameters.Add(ToOsc(val, osc));
             var dl = Driver(lat, true);
             dl.parameters.Add(SetV(boostF, 0f));
+            dl.parameters.Add(SetV(val, 0f));
+            dl.parameters.Add(SetV(baseVal, 0f));
+            dl.parameters.Add(SetV(osc, 0f));
 
             var boost = new AnimatorState[steps + 1];
             for (int k = 0; k <= steps; k++)
@@ -207,6 +234,7 @@ namespace CoyotePanel.Editor
                 d.parameters.Add(Copy(baseVal, val));
                 if (k > 0) d.parameters.Add(Add(val, k * BOOST_STEP));
                 d.parameters.Add(SetV(boostF, k * BOOST_STEP));
+                d.parameters.Add(ToOsc(val, osc));
             }
 
             foreach (var gate in new[] { grabbed, posed })
@@ -220,7 +248,8 @@ namespace CoyotePanel.Editor
                 t.AddCondition(AnimatorConditionMode.IfNot, 0, grabbed);
                 t.AddCondition(AnimatorConditionMode.IfNot, 0, posed);
             }
-            foreach (var trigger in new[] { P_ZERO, P_STOP })
+            var zeroing = new[] { P_ZERO, P_STOP, TouchSelf(zeroButton), TouchOthers(zeroButton) };
+            foreach (var trigger in zeroing)
             {
                 var t = Link(hold, lat); t.AddCondition(AnimatorConditionMode.If, 0, trigger);
             }
@@ -234,23 +263,31 @@ namespace CoyotePanel.Editor
                 var t = Link(boost[k], rel);
                 t.AddCondition(AnimatorConditionMode.IfNot, 0, grabbed);
                 t.AddCondition(AnimatorConditionMode.IfNot, 0, posed);
-                // "Zero channels" / STOP while the grip is still held: the value stays at 0 until the grip is let go
-                foreach (var trigger in new[] { P_ZERO, P_STOP })
+                // "Zero channels" / STOP / ZERO while the grip is still held: the value stays at 0 until the grip is let go
+                foreach (var trigger in zeroing)
                 {
                     t = Link(boost[k], lat); t.AddCondition(AnimatorConditionMode.If, 0, trigger);
                 }
-                if (k < steps)   // up one step once the stretch is clearly past the middle of the next step...
+                for (int j = steps; j > k; j--)   // up: once the stretch is clearly past where level j begins...
                 {
-                    t = Link(boost[k], boost[k + 1]);
-                    t.AddCondition(AnimatorConditionMode.Greater, STR_SRC_MIN + span * ((k + 1) - 0.5f + BOOST_HYST) / steps, stretch);
-                    // ...but never above 200: the boost stops where base + boost would pass the ceiling (so the value never
-                    // even touches 201 and no clamp is needed; the Clamp layer only acts when the value changes while idle)
-                    t.AddCondition(AnimatorConditionMode.Less, 201f - BOOST_STEP * (k + 1), baseVal);
+                    // ...but never above 200: a level is only reachable while base + boost stays at or below the ceiling (so the
+                    // value never even touches 201; the Clamp layer only acts when the value changes while idle)
+                    t = Link(boost[k], boost[j]);
+                    t.AddCondition(AnimatorConditionMode.Greater, begins(j) + hyst, stretch);
+                    if (j < steps) t.AddCondition(AnimatorConditionMode.Less, begins(j + 1) + hyst, stretch);
+                    t.AddCondition(AnimatorConditionMode.Less, 201f - BOOST_STEP * j, baseVal);
+                    if (j == steps) continue;
+                    // beyond level j, but level j+1 would pass 200: j is the highest level that fits
+                    t = Link(boost[k], boost[j]);
+                    t.AddCondition(AnimatorConditionMode.Greater, begins(j + 1) + hyst, stretch);
+                    t.AddCondition(AnimatorConditionMode.Less, 201f - BOOST_STEP * j, baseVal);
+                    t.AddCondition(AnimatorConditionMode.Greater, 200f - BOOST_STEP * (j + 1), baseVal);
                 }
-                if (k > 0)       // down one step once it is clearly below the middle of this step
+                for (int j = 0; j < k; j++)       // down: once it is clearly below where level j+1 begins
                 {
-                    t = Link(boost[k], boost[k - 1]);
-                    t.AddCondition(AnimatorConditionMode.Less, STR_SRC_MIN + span * (k - 0.5f - BOOST_HYST) / steps, stretch);
+                    t = Link(boost[k], boost[j]);
+                    t.AddCondition(AnimatorConditionMode.Less, begins(j + 1) - hyst, stretch);
+                    if (j > 0) t.AddCondition(AnimatorConditionMode.Greater, begins(j) - hyst, stretch);
                 }
             }
             var back = Link(rel, idle); back.hasExitTime = true; back.exitTime = 0f;
@@ -259,6 +296,23 @@ namespace CoyotePanel.Editor
                 t.AddCondition(AnimatorConditionMode.IfNot, 0, grabbed);
                 t.AddCondition(AnimatorConditionMode.IfNot, 0, posed);
             }
+        }
+
+        // The ZERO button (the A / B letter): one touch puts the channel at 0 (value, remembered base and OSC) and raises `zeroParam`, which the PC
+        // program listens to, so it zeroes that channel even if the panel was already at 0
+        static void ZeroLayer(AnimatorController c, string name, string button, string val, string baseVal, string osc, string zeroParam)
+        {
+            var sm = Layer(c, name);
+            var idle = State(sm, "Idle", 0, 0);
+            var z = State(sm, "Zero", 1, 0);
+            Driver(idle, true).parameters.Add(SetV(zeroParam, 0f));
+            var d = Driver(z, true);
+            d.parameters.Add(SetV(val, 0f));
+            d.parameters.Add(SetV(baseVal, 0f));
+            d.parameters.Add(SetV(osc, 0f));
+            d.parameters.Add(SetV(zeroParam, 1f));
+            LinkOnTouch(idle, z, button);
+            LinkOffTouch(z, idle, button, TOUCH_DEBOUNCE);
         }
 
         // a button counts as touched when EITHER of its two receivers is on
@@ -308,14 +362,19 @@ namespace CoyotePanel.Editor
         // resting on a button must not keep raising the power, so every further step needs a new touch.
         // While the channel's slider is held (grabbed or posed) the buttons do nothing: the slider owns the value then and
         // gives the old one back when it is let go.
-        static void StepLayer(AnimatorController c, string name, string minus, string plus, string val, string grabbed, string posed)
+        static void StepLayer(AnimatorController c, string name, string minus, string plus, string val, string grabbed, string posed,
+                              string osc)
         {
             var sm = Layer(c, name);
             var idle = State(sm, "Idle", 0, 0);
             var p = State(sm, "Plus", 1, -1);
             var m = State(sm, "Minus", 1, 1);
-            Driver(p, true).parameters.Add(Add(val, 10f));
-            Driver(m, true).parameters.Add(Add(val, -10f));
+            var dp = Driver(p, true);
+            dp.parameters.Add(Add(val, 10f));
+            dp.parameters.Add(ToOsc(val, osc));
+            var dm = Driver(m, true);
+            dm.parameters.Add(Add(val, -10f));
+            dm.parameters.Add(ToOsc(val, osc));
             foreach (var t in LinkOnTouch(idle, p, plus))
             {
                 t.AddCondition(AnimatorConditionMode.Less, 191f, val);
@@ -469,6 +528,12 @@ namespace CoyotePanel.Editor
                 type = VRC_AvatarParameterDriver.ChangeType.Copy, source = src, name = dst,
                 convertRange = true, sourceMin = sMin, sourceMax = sMax, destMin = dMin, destMax = dMax
             };
+        }
+
+        // the panel value (0..200) as the OSC float the PC program reads (0..1)
+        static VRC_AvatarParameterDriver.Parameter ToOsc(string val, string osc)
+        {
+            return CopyRange(val, osc, 0f, 200f, 0f, 1f);
         }
 
         static VRC_AvatarParameterDriver.Parameter SetV(string dst, float v)

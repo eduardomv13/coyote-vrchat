@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+**Checked in Unity (VRCFury 1.1525.0 with SPS3, VRChat SDK 3.10.6: installed on an avatar, test copy built and
+inspected) and with the offline simulator; not tried in VRChat yet.**
+
+- **The letters A and B are buttons** (raised in gold, with **ZERO** under them): touch one and that channel goes to 0 at
+  once (panel, and `CoyoteZeroA` / `CoyoteZeroB` for the PC program, which also zeroes a level set in its window). A grip
+  held at that moment adds nothing until it is let go. *Zero channels* in the menu now raises both parameters too.
+- **The slider answers in one frame.** Each boost level used to be reached one step per frame (up to 15 frames for a full
+  pull); every state now jumps straight to the level where the grip is. Every driver also writes `CoyoteA`/`B` itself, so
+  the PC program hears a button or the slider in the same frame instead of one frame later.
+- **DPS sensors** (*Tools > Coyote Panel > Install DPS sensors on selected avatar*): three local-only Proximity contact
+  receivers on every VRCFury SPS socket, reading other players' sockets and plugs, for the PC program's *DPS penetration*
+  tab. No synced parameter memory.
+- The controller has 17 layers (was 14). The simulator has 187 checks (it had 137).
+- **Rebuild the panel on your avatar** and upload it again to get this.
+
 ## 0.3.0
 
 The slider is now a **boost**, asked for because it was too easy for anyone to drag a grip to 200. **Checked offline (the

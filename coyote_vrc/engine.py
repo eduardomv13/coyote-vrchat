@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import copy
+import threading
 from typing import Optional
 
+from . import dps
 from .api import ApiServer
 from .ble import AsyncThread, BleakTransport, CoyoteLink
 from .control import ControlError, Controller
@@ -12,6 +14,8 @@ from .settings import SHOCK_CHANNELS, Settings, load_settings, save_settings
 from .shock import ShockTrigger, render_text
 
 OSC_PREFIX = "/avatar/parameters/"
+OSC_AVATAR_CHANGE = "/avatar/change"
+DPS_WAKE_STEP = 0.01   # a closeness change smaller than this waits for the next regular packet
 
 
 def _to_float(arg) -> Optional[float]:
@@ -46,6 +50,8 @@ class Engine:
         self.api: Optional[ApiServer] = None
         self.api_error = ""
         self._closed = False
+        self._save_lock = threading.Lock()   # the OSC thread saves too (a new DPS socket was discovered)
+        self._dps_sent = [None, None]        # closeness at the last early send
 
     # ------------------------------------------------------------------ lifecycle
     def start(self) -> None:
@@ -69,7 +75,8 @@ class Engine:
         self.loop.stop()
 
     def save(self) -> None:
-        save_settings(self.settings, self.settings_path)
+        with self._save_lock:
+            save_settings(self.settings, self.settings_path)
 
     # ------------------------------------------------------------------ Bluetooth
     def connect(self, address: Optional[str] = None) -> None:
@@ -90,6 +97,74 @@ class Engine:
 
     def resume(self) -> None:
         self.control.resume("gui")
+
+    def zero_channel(self, ch, source: str = "panel") -> None:
+        """One channel to zero at once (the panel's A / B ZERO buttons, or the window)."""
+        self.control.zero_channel(ch, source)
+        self.link.poke()
+
+    def set_fast_send(self, on: bool) -> None:
+        on = bool(on)
+        if on != self.settings.fast_send:
+            self.settings.fast_send = on
+            self.control.log("Instant send " + ("ON: changes go to the device at once" if on else
+                                                "OFF: changes wait for the next 100 ms tick"))
+            self.save()
+
+    # ------------------------------------------------------------------ DPS (see dps.py)
+    _DPS_KEYS = ("dps_channel_a", "dps_channel_b", "dps_freq_far_hz", "dps_freq_near_hz", "dps_freq_silent_idle",
+                 "dps_power_min_pct", "dps_power_max_pct", "dps_socket_range_cm", "dps_plug_start_cm", "dps_release_ms",
+                 "dps_silence_timeout_s", "dps_sockets")
+
+    def set_dps_mode(self, mode: str) -> None:
+        self.control.set_dps_mode(mode, "gui")
+        self._dps_sent = [None, None]
+        self.link.poke()
+
+    def configure_dps(self, **kw) -> set:
+        unknown = set(kw) - set(self._DPS_KEYS)
+        if unknown:
+            raise ControlError("unknown setting: " + ", ".join(sorted(unknown)))
+        s = self.settings
+        before = copy.deepcopy({k: getattr(s, k) for k in self._DPS_KEYS})
+        for key, value in kw.items():
+            setattr(s, key, copy.deepcopy(value))
+        s.validate()
+        changed = {k for k in self._DPS_KEYS if getattr(s, k) != before[k]}
+        if changed:
+            self.save()
+            self.control.changed()
+        return changed
+
+    def set_dps_socket(self, name: str, a: bool, b: bool) -> set:
+        """Routes one socket to the channels."""
+        sockets = [dict(e, a=bool(a), b=bool(b)) if e["name"] == name else dict(e) for e in self.settings.dps_sockets]
+        return self.configure_dps(dps_sockets=sockets)
+
+    def forget_dps_socket(self, name: str) -> None:
+        self.control.dps.forget(name)
+        self.save()
+        self.control.changed()
+
+    def dps_status(self) -> dict:
+        snap = self.control.snapshot()["dps"]
+        return {"mode": snap["mode"], "channels": snap["channels"], "sockets": self.control.dps.status(),
+                "packets": self.control.dps.packets}
+
+    def _on_dps(self, socket: str, kind: str, value: float) -> None:
+        tracker = self.control.dps
+        moved = tracker.update(socket, kind, value)
+        if tracker.settings_changed:
+            tracker.settings_changed = False
+            self.control.log(f"DPS: found socket '{socket}' on the avatar")
+            self.save()
+        if not moved or self.control.dps_mode == dps.MODE_OFF:
+            return
+        levels = [tracker.channel_level(i) for i in (0, 1)]
+        if any((new is None) != (old is None) or (new is not None and abs(new - old) >= DPS_WAKE_STEP)
+               for new, old in zip(levels, self._dps_sent)):
+            self._dps_sent = levels
+            self.control.changed()
 
     def configure(self, **kw) -> set:
         changed = self.control.configure(**kw)
@@ -167,6 +242,11 @@ class Engine:
     # ------------------------------------------------------------------ OSC
     def _on_osc(self, address: str, args: list) -> None:
         self.control.note_osc_packet()
+        if address == OSC_AVATAR_CHANGE:   # the sensors of the old avatar will never say "gone"
+            if self.control.dps.reset():
+                self.control.log("DPS: avatar changed — nothing connected")
+                self.control.changed()
+            return
         if not address.startswith(OSC_PREFIX) or not args:
             return
         name = address[len(OSC_PREFIX):]
@@ -174,8 +254,18 @@ class Engine:
         value = _to_float(args[0])
         if value is None:
             return
+        sensor = dps.parse_param(name)
+        if sensor is not None:
+            self._on_dps(sensor[0], sensor[1], value)
+            return
         try:
-            if s.osc_param_a and name == s.osc_param_a:
+            if s.osc_param_zero_a and name == s.osc_param_zero_a:
+                if value >= 0.5:
+                    self.zero_channel("A", "panel")
+            elif s.osc_param_zero_b and name == s.osc_param_zero_b:
+                if value >= 0.5:
+                    self.zero_channel("B", "panel")
+            elif s.osc_param_a and name == s.osc_param_a:
                 self.control.record_osc_value(0, value)
                 self.control.set_fraction(0, value, "osc")
             elif s.osc_param_b and name == s.osc_param_b:
@@ -215,6 +305,8 @@ class Engine:
         if self.osc is not None:
             self.osc.stop()
             self.osc = None
+        if self.control.dps.reset():      # without OSC nobody can say a socket is gone
+            self.control.changed()
 
     def osc_status(self) -> dict:
         o = self.osc

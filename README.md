@@ -46,20 +46,24 @@ an intensity ceiling, a latched emergency stop, and an optional watchdog. Detail
 ## What it does
 
 - Direct Bluetooth LE connection to the Coyote 3.0 (V3 protocol), 100 ms command loop, automatic reconnection.
-- Receives VRChat OSC on UDP port 9001: intensity per channel, one frequency for both channels, and an emergency stop.
+- **Instant send**: a click reaches the device right away instead of waiting for the next 100 ms tick (on by default).
+- Receives VRChat OSC on UDP port 9001: intensity per channel, one frequency for both channels, a zero button per
+  channel, and an emergency stop.
 - Manual control window: per-channel sliders, frequency, pulse width, 8 waveform patterns.
 - **Shock trigger** (optional, off by default): a touch on a contact of your avatar (`ShockOsc/_all` by default, and you can
   add more) fires timed shocks. **Each channel has its own random power and its own random duration** (up to 30 s), and the
   numbers are shown in the VRChat chatbox.
-- A window with **three tabs**: *Coyote settings*, *Shock contact* and *Extras*.
+- **DPS penetration control** (SPS3): how close another player's socket or plug is to your avatar's sockets drives
+  either the frequency or the power. See [DPS penetration](#dps-penetration-sps3).
+- A window with **four tabs**: *Coyote settings*, *Shock contact*, *DPS penetration* and *Extras*.
 - Safety layer: an intensity ceiling for each channel, maximum rise speed, latched emergency stop, OSC watchdog, zero on (re)connect.
 - Optional AI control through a localhost-only, token-protected API and an MCP server (Claude Code / Claude Desktop),
   with its own lower ceiling.
 - An optional **in-game control panel for your avatar** (sliders, buttons, frequency; a Unity package that installs with
   Modular Avatar). It is a separate piece: see [unity/README.md](unity/README.md).
 - **One file to run**: `CoyoteVRChat.exe` (no Python needed), with its own logo. See [Install](#1-install).
-- 302 automated tests (protocol, Bluetooth with a simulated Coyote, OSC, API, MCP, interface logic, the shock trigger,
-  the packaging, and checks on the Unity package that do not need Unity).
+- 384 automated tests (protocol, Bluetooth with a simulated Coyote, send delay, OSC, API, MCP, interface logic, the
+  shock trigger, DPS, the packaging, and checks on the Unity package that do not need Unity).
 
 **Tested on:** Windows 11, a real Coyote 3.0, and VRChat on PC. The automated tests use a simulated Coyote. Other
 operating systems are untested (the Bluetooth library, `bleak`, is cross-platform, but nothing here has been tried on
@@ -133,11 +137,11 @@ itself, see [AI control](#6-ai-control-claude-code--claude-desktop)).
 ## 3. The window
 
 The header (Bluetooth, OSC, AI and shock-trigger status, and the **STOP ALL** button) is always visible. Under it there are
-three tabs:
+four tabs:
 
 | Tab | Panel | What it is for |
 |---|---|---|
-| **Coyote settings** | Bluetooth connection | Scan, connect, disconnect, battery, errors, automatic reconnection |
+| **Coyote settings** | Bluetooth connection | Scan, connect, disconnect, battery, errors, automatic reconnection, **Instant send** |
 | | Channel A / Channel B | Intensity 0–200 (slider, −10/−1/+1/+10, Zero), frequency 1–100 Hz, pulse width 0–100. The ▼ on the slider shows the value actually going out during the ramp-up; the red mark is the ceiling |
 | | Patterns | Constant, Breathing, Pulses, Heartbeat, Ramp, Frequency sweep, Random, Staccato; speed, channels and A/B alternation |
 | | Safety limits | A separate intensity ceiling for channel A and for channel B, maximum rise speed, OSC watchdog |
@@ -145,6 +149,10 @@ three tabs:
 | | Contact triggers | The contacts (avatar parameters) that fire a shock and which channels each one fires; add as many as you like |
 | | Channel A shock / Channel B shock | For each channel: a lowest and a highest random power, and a lowest and a highest random duration (up to 30 s) |
 | | VRChat chatbox message | The message sent to the chatbox when a shock starts, how long it stays, the port, and a test button |
+| **DPS penetration** | DPS penetration control | Off / distance → frequency / distance → power, which channels, and what is being sent |
+| | Distance → frequency / → power | The two ends of each mode |
+| | Sockets on your avatar | The sockets seen, how close each one is, and the channel(s) it drives |
+| | Detection | When something counts as connected, flicker hold, VRChat-silence timeout |
 | **Extras** | VRChat OSC | Port, address and parameter names; shows whether packets are arriving |
 | | Intensity balance | One slider per channel (0–255) that makes low-frequency pulses feel stronger at the same intensity; it is stored in the Coyote itself (see section 5) |
 | | AI (Claude Code / MCP) | Turns AI control on/off, AI ceiling, command to register in Claude Code |
@@ -167,7 +175,8 @@ AI.
 | `CoyoteB` | float 0–1 (or int/bool) | same, channel B |
 | `CoyoteStop` | bool | `true` triggers the same emergency stop as the window (stays latched until you re-enable it) |
 | `CoyoteFreq` | **int**, Hz (1–100) | frequency of **both** channels at once. Only integers count: `0` and floats are ignored (a parameter that is not initialized yet arrives as 0 and must not drop the frequency to 1 Hz). Values above 100 become 100 |
-
+| `CoyoteZeroA` / `CoyoteZeroB` | bool | `true` puts that channel at 0 at once (level, ramp and shock), whatever set it |
+| `CoyoteDPS/<socket>/Sock`, `/Pen`, `/Root` | float 0–1 | the [DPS](#dps-penetration-sps3) sensors of one socket |
 | `ShockOsc/_all` | bool | a touch on the avatar's contact: fires shocks on **both channels** if the [shock trigger](#shock-trigger-a-touch-on-the-shockosc-contact) is switched on (the name is compared ignoring upper/lower case; more contacts can be added in the window) |
 
 The names can be changed in the window. Any VRChat packet counts as "I am alive": if you enable the **watchdog**
@@ -230,6 +239,35 @@ It is the **Shock contact** tab of the window.
 - Contact names can be changed in the *Contact triggers* card (some avatars spell the standard one `ShockOsc/_All`; the
   comparison ignores upper/lower case). Changes to the contact list, the channel cards and the chatbox card are saved at once.
 
+### DPS penetration (SPS3)
+
+The **DPS penetration** tab uses the distance between your avatar's SPS sockets and **another player's** socket or plug.
+Your own plug and sockets never count.
+
+**On the avatar** (VRCFury SPS sockets; SPS3 needs VRCFury 1.15xx or newer and VRChat SDK 3.10.6 or newer): install the
+[Unity package](unity/README.md) and run **Tools → Coyote Panel → Install DPS sensors on selected avatar**, then upload.
+It puts three local contact receivers on every socket (they cost no synced parameters and do not count toward the
+performance rank) that send `CoyoteDPS/<socket>/Sock`, `/Pen` and `/Root` over OSC. Other players are detected by the
+contacts of SPS3, and of the older SPS/TPS compatibility contacts (SPS3 sends those by default).
+
+**In the program:** the sockets appear in the list the first time something comes near them; tick the channel(s) each one
+drives. A closeness of 0 to 100 % is computed per channel (the closest socket wins):
+
+- another **socket**: connects within 20 cm (setting), 100 % touching;
+- a **plug**: connects 5 cm before its tip reaches the entrance (setting), 100 % all the way in. The length is measured
+  from the two plug readings. A plug without the "older sockets" compatibility only reports the approach, which then
+  reaches 100 % at the entrance.
+
+Two modes (it always starts **Off**; the panel keeps choosing the values, DPS only changes what is sent):
+
+| Mode | Power | Frequency | Nothing connected |
+|---|---|---|---|
+| **Distance → frequency** | the panel's | 10 Hz (just connected) → 100 Hz (closest), both ends adjustable | the panel's power at the far frequency (or silent, optional) |
+| **Distance → power** | 50 % of the panel's on connecting → 100 % closest, both adjustable | the panel's | silent |
+
+The ceilings, the rise limit, the zero buttons and STOP ALL apply as usual. If VRChat stops sending (30 s by default) or
+you change avatar, every socket counts as disconnected. **Not yet tried in VRChat with a second player.**
+
 ### Testing without VRChat
 
 With the program open, send fake avatar parameters from another terminal:
@@ -239,6 +277,8 @@ python tools/send_test_osc.py --a 0.05            # channel A at 5% of the ceili
 python tools/send_test_osc.py --a 0.05 --b 0.05 --freq 60
 python tools/send_test_osc.py --stop              # emergency stop
 python tools/send_test_osc.py --shock             # touches the ShockOsc/_all contact (needs the shock trigger switched on)
+python tools/send_test_osc.py --zero A            # channel A's ZERO button on the panel
+python tools/send_test_osc.py --dps               # a fake partner's plug moving into the Pussy socket and out (pick a DPS mode first)
 python tools/send_test_osc.py --a 0 --b 0         # back to zero
 ```
 
@@ -259,6 +299,9 @@ Start the program with `--simulate` if you do not want the real device to react.
   strength of each pulse directly. Raise it little by little: the same intensity feels stronger at low frequencies.
   (*Frequency Balance Parameter 1*, which affects the throbbing feel of low frequencies, is sent with its default of 160
   and has no slider.)
+- **Instant send** (on by default): a change goes out right away (at most one packet every 30 ms) and the 100 ms rhythm
+  restarts from there; the program also asks Windows 11 for a short Bluetooth connection interval (about 15 ms).
+  Switch it off on the Bluetooth card if the output ever feels irregular: the protocol documents only the 100 ms rhythm.
 - The Coyote needs a command **every 100 ms**; the program handles that in a separate task, so dragging or freezing
   the window does not interrupt anything.
 

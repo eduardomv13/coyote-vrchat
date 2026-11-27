@@ -11,7 +11,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox, ttk
 
-from . import mcp_register, patterns, protocol, resources
+from . import dps, mcp_register, patterns, protocol, resources
 from .control import ControlError
 from .settings import MAX_SHOCK_TRIGGERS
 from .uimath import clamp, value_from_x, x_from_value
@@ -63,6 +63,14 @@ def make_check(parent, text, var, command=None):
         parent, text=text, variable=var, command=command, bg=PANEL, fg=TEXT, selectcolor=BG,
         activebackground=PANEL, activeforeground=GOLD, highlightthickness=0, bd=0,
         font=(FONT, 10), anchor="w", cursor="hand2",
+    )
+
+
+def make_radio(parent, text, var, value, command=None):
+    return tk.Radiobutton(
+        parent, text=text, variable=var, value=value, command=command, bg=PANEL, fg=TEXT, selectcolor=BG,
+        activebackground=PANEL, activeforeground=GOLD, highlightthickness=0, bd=0,
+        font=(FONT, 10, "bold"), anchor="w", cursor="hand2",
     )
 
 
@@ -358,12 +366,20 @@ class BluetoothCard(Card):
 
         self.v_auto = tk.BooleanVar(value=app.engine.settings.auto_reconnect)
         make_check(b, "Reconnect automatically if it drops", self.v_auto, self._auto).pack(fill="x", pady=(6, 0))
+        self.v_fast = tk.BooleanVar(value=app.engine.settings.fast_send)
+        make_check(b, "Instant send (lowest delay)", self.v_fast, self._fast).pack(fill="x")
+        make_label(b, "A change goes to the Coyote at once instead of waiting for the next 100 ms tick. Switch it off if the "
+                      "output ever feels irregular.", fg=DIM, font=(FONT, 9), wraplength=330,
+                   justify="left").pack(fill="x")
         self.lbl_err = make_label(b, "", fg=RED, font=(FONT, 9), wraplength=330, justify="left")
         self.lbl_err.pack(fill="x")
 
     def _auto(self):
         self.app.engine.settings.auto_reconnect = bool(self.v_auto.get())
         self.app.engine.save()
+
+    def _fast(self):
+        self.app.engine.set_fast_send(bool(self.v_fast.get()))
 
     def _scan(self):
         self.btn_scan.config(state="disabled", text="Scanning…")
@@ -436,6 +452,8 @@ class OscCard(Card):
             ("Channel A parameter", "osc_param_a", 16), ("Channel B parameter", "osc_param_b", 16),
             ("Stop parameter (bool)", "osc_param_stop", 16),
             ("Frequency parameter (int Hz)", "osc_param_freq", 16),
+            ("Zero A parameter (bool)", "osc_param_zero_a", 16),
+            ("Zero B parameter (bool)", "osc_param_zero_b", 16),
         )
         for r, (text, attr, width) in enumerate(rows):
             make_label(grid, text, fg=DIM).grid(row=r, column=0, sticky="w", pady=2)
@@ -469,7 +487,8 @@ class OscCard(Card):
         s.osc_enabled = bool(self.v_enabled.get())
         s.osc_host = self.vars["osc_host"].get().strip() or "127.0.0.1"
         s.osc_port = port
-        for attr in ("osc_param_a", "osc_param_b", "osc_param_stop", "osc_param_freq"):
+        for attr in ("osc_param_a", "osc_param_b", "osc_param_stop", "osc_param_freq", "osc_param_zero_a",
+                     "osc_param_zero_b"):
             setattr(s, attr, self.vars[attr].get().strip())
         s.validate()
         self.app.engine.save()
@@ -1111,6 +1130,198 @@ class ChatboxCard(Card):
             self.v_chat.set(s.chatbox_enabled)
 
 
+# ---------------------------------------------------------------------- DPS tab
+def _percent(level):
+    return "not connected" if level is None else f"{level * 100:.0f}% close"
+
+
+class DpsModeCard(Card):
+    """The DPS mode and, for each channel, what it is doing right now."""
+
+    def __init__(self, parent, app):
+        super().__init__(parent, "DPS PENETRATION CONTROL")
+        self.app = app
+        s = app.engine.settings
+        b = self.body
+        self.v_mode = tk.StringVar(value=dps.MODE_OFF)
+        for mode, title, text in (
+            (dps.MODE_OFF, "Off", "The panel and the window work as usual."),
+            (dps.MODE_FREQ, "Distance → frequency", "Panel power; closer = higher frequency."),
+            (dps.MODE_POWER, "Distance → power", "Silent until something connects, then rises with closeness up to the "
+                                                 "panel power. Panel frequency."),
+        ):
+            make_radio(b, title, self.v_mode, mode, self._mode).pack(fill="x", pady=(2, 0))
+            make_label(b, text, fg=DIM, font=(FONT, 9), wraplength=310, justify="left").pack(fill="x", padx=(22, 0))
+        row = tk.Frame(b, bg=PANEL)
+        row.pack(fill="x", pady=(8, 0))
+        make_label(row, "Channels DPS controls:").pack(side="left")
+        self.v_a = tk.BooleanVar(value=s.dps_channel_a)
+        self.v_b = tk.BooleanVar(value=s.dps_channel_b)
+        make_check(row, "A", self.v_a, self._channels).pack(side="left", padx=(8, 0))
+        make_check(row, "B", self.v_b, self._channels).pack(side="left", padx=(8, 0))
+        self.lbl = {}
+        for ch in "AB":
+            self.lbl[ch] = make_label(b, "", fg=GOLD, font=(FONT, 9), wraplength=330, justify="left")
+            self.lbl[ch].pack(fill="x", pady=(4 if ch == "A" else 0, 0))
+        make_label(b, "Always starts off. Panel values are not changed; ceilings, rise limit, Zero and STOP ALL still "
+                      "apply. Other players near your sockets drive it.",
+                   fg=DIM, font=(FONT, 9), wraplength=330, justify="left").pack(fill="x", pady=(6, 0))
+
+    def _mode(self):
+        self.app.engine.set_dps_mode(self.v_mode.get())
+
+    def _channels(self):
+        self.app.engine.configure_dps(dps_channel_a=bool(self.v_a.get()), dps_channel_b=bool(self.v_b.get()))
+
+    def refresh(self, snap):
+        e = self.app.engine
+        s = e.settings
+        mode = snap["dps"]["mode"]
+        if self.v_mode.get() != mode:
+            self.v_mode.set(mode)
+        for var, value in ((self.v_a, s.dps_channel_a), (self.v_b, s.dps_channel_b)):
+            if var.get() != value:
+                var.set(value)
+        for i, ch in enumerate("AB"):
+            panel = snap["channels"][ch]
+            if mode == dps.MODE_OFF:
+                set_text(self.lbl[ch], f"Channel {ch}: {_percent(e.control.dps.channel_level(i))}", DIM)
+                continue
+            if not (s.dps_channel_b if i else s.dps_channel_a):
+                set_text(self.lbl[ch], f"Channel {ch}: not controlled by DPS", DIM)
+                continue
+            level = e.control.dps.channel_level(i)
+            target, hz = dps.apply_mode(mode, s, level, panel["target"], panel["freq_hz"])
+            set_text(self.lbl[ch], f"Channel {ch}: {_percent(level)}  →  power {target:.0f} (panel {panel['target']:.0f}) "
+                                   f"at {hz:.0f} Hz", GREEN if level is not None else GOLD)
+
+
+class DpsRangeCard(Card):
+    """Sliders bound to DPS settings (applied on release)."""
+
+    def __init__(self, parent, app, title, rows, note):
+        super().__init__(parent, title)
+        self.app = app
+        s = app.engine.settings
+        b = self.body
+        self.rows = {}
+        for key, vmin, vmax, step, fmt in rows:
+            lbl = make_label(b, "", fg=TEXT, wraplength=330, justify="left")
+            lbl.pack(fill="x", pady=(4 if self.rows else 0, 0))
+            slider = GoldSlider(b, vmin, vmax, value=getattr(s, key), resolution=step,
+                                command=lambda v, k=key: self._label(k, v),
+                                release=lambda v, k=key: self.app.engine.configure_dps(**{k: int(v)}))
+            slider.pack(fill="x")
+            self.rows[key] = (lbl, slider, fmt)
+            self._label(key, slider.value)
+        make_label(b, note, fg=DIM, font=(FONT, 9), wraplength=330, justify="left").pack(fill="x", pady=(6, 0))
+
+    def _label(self, key, value):
+        lbl, _, fmt = self.rows[key]
+        set_text(lbl, fmt(value))
+
+    def refresh(self):
+        s = self.app.engine.settings
+        for key, (_, slider, _) in self.rows.items():
+            slider.set(getattr(s, key))
+            self._label(key, slider.value)
+
+
+class DpsFrequencyCard(DpsRangeCard):
+    def __init__(self, parent, app):
+        super().__init__(parent, app, "DISTANCE → FREQUENCY", (
+            ("dps_freq_far_hz", 1, 100, 1, lambda v: f"Far (just connected): {v:.0f} Hz"),
+            ("dps_freq_near_hz", 1, 100, 1, lambda v: f"Closest: {v:.0f} Hz"),
+        ), "The power stays the one on the panel.")
+        self.v_silent = tk.BooleanVar(value=app.engine.settings.dps_freq_silent_idle)
+        make_check(self.body, "Silent while nothing is connected", self.v_silent, self._silent).pack(fill="x")
+
+    def _silent(self):
+        self.app.engine.configure_dps(dps_freq_silent_idle=bool(self.v_silent.get()))
+
+    def refresh(self):
+        super().refresh()
+        if self.v_silent.get() != self.app.engine.settings.dps_freq_silent_idle:
+            self.v_silent.set(self.app.engine.settings.dps_freq_silent_idle)
+
+
+class DpsPowerCard(DpsRangeCard):
+    def __init__(self, parent, app):
+        super().__init__(parent, app, "DISTANCE → POWER", (
+            ("dps_power_min_pct", 0, 100, 1, lambda v: f"On connecting: {v:.0f}% of the panel's power"),
+            ("dps_power_max_pct", 0, 100, 1, lambda v: f"Closest: {v:.0f}% of the panel's power"),
+        ), "Nothing connected = no output. The frequency stays the one on the panel.")
+
+
+class DpsDetectionCard(DpsRangeCard):
+    def __init__(self, parent, app):
+        super().__init__(parent, app, "DETECTION", (
+            ("dps_socket_range_cm", 2, 45, 1, lambda v: f"Another socket connects within {v:.0f} cm"),
+            ("dps_plug_start_cm", 0, 30, 1, lambda v: f"A plug connects {v:.0f} cm before the entrance"),
+            ("dps_release_ms", 0, 2000, 50, lambda v: f"Keep the value {v:.0f} ms when contact flickers off"),
+            ("dps_silence_timeout_s", 0, 120, 5, lambda v: "VRChat silent: keep the connection (off)" if v <= 0
+             else f"VRChat silent for {v:.0f} s: nothing connected"),
+        ), "A plug: 0% when it connects, 100% fully in. A socket: 0% at the distance above, 100% touching.")
+
+
+class DpsSocketsCard(Card):
+    """The sockets seen on the avatar, which channels each one drives, and how close it is."""
+
+    def __init__(self, parent, app):
+        super().__init__(parent, "SOCKETS ON YOUR AVATAR")
+        self.app = app
+        b = self.body
+        self.lbl_empty = make_label(b, "", fg=DIM, font=(FONT, 9), wraplength=330, justify="left")
+        self.lbl_empty.pack(fill="x")
+        self.rows_frame = tk.Frame(b, bg=PANEL)
+        self.rows_frame.pack(fill="x")
+        self.rows: dict = {}
+        self._names = None
+
+    def _rebuild(self, names, sockets):
+        for row in self.rows.values():
+            row["frame"].destroy()
+        self.rows = {}
+        for entry in sockets:
+            name = entry["name"]
+            frame = tk.Frame(self.rows_frame, bg=PANEL)
+            frame.pack(fill="x", pady=1)
+            make_label(frame, name.replace("_", " "), fg=TEXT).pack(side="left")
+            row = {"frame": frame, "a": tk.BooleanVar(value=entry["a"]), "b": tk.BooleanVar(value=entry["b"])}
+            make_button(frame, "✕", lambda n=name: self._forget(n)).pack(side="right", padx=(6, 0))
+            make_check(frame, "B", row["b"], lambda n=name: self._route(n)).pack(side="right")
+            make_check(frame, "A", row["a"], lambda n=name: self._route(n)).pack(side="right")
+            row["level"] = make_label(frame, "", fg=GOLD, font=(FONT, 9))
+            row["level"].pack(side="right", padx=(0, 10))
+            self.rows[name] = row
+        self._names = names
+
+    def _route(self, name):
+        row = self.rows[name]
+        self.app.engine.set_dps_socket(name, bool(row["a"].get()), bool(row["b"].get()))
+
+    def _forget(self, name):
+        self.app.engine.forget_dps_socket(name)
+
+    def refresh(self):
+        status = self.app.engine.control.dps.status()
+        names = [r["name"] for r in status]
+        if names != self._names:
+            self._rebuild(names, status)
+        set_text(self.lbl_empty, "" if names else
+                 "No sensor seen yet. Install them on the avatar (Tools > Coyote Panel > Install DPS sensors), upload it, "
+                 "and the sockets appear here when someone comes close.")
+        for r in status:
+            row = self.rows.get(r["name"])
+            if row is None:
+                continue
+            for key in ("a", "b"):
+                if row[key].get() != r[key]:
+                    row[key].set(r[key])
+            text = "no data" if not r["seen"] else _percent(r["level"])
+            set_text(row["level"], text, GREEN if r["level"] is not None else DIM)
+
+
 class LogCard(Card):
     MAX_LINES = 400
 
@@ -1226,14 +1437,15 @@ class App(tk.Tk):
         self.notebook = ttk.Notebook(self)
         self.notebook.pack(side="top", fill="both", expand=True)
         self.tab_scrolls = []
-        for title in ("Coyote settings", "Shock contact", "Extras"):
+        for title in ("Coyote settings", "Shock contact", "DPS penetration", "Extras"):
             scroll = Scrollable(self.notebook)
             self.notebook.add(scroll, text=title)
             self.tab_scrolls.append(scroll)
         self.scroll = self.tab_scrolls[0]
         self._build_coyote_tab(self.tab_scrolls[0].inner)
         self._build_shock_tab(self.tab_scrolls[1].inner)
-        self._build_extras_tab(self.tab_scrolls[2].inner)
+        self._build_dps_tab(self.tab_scrolls[2].inner)
+        self._build_extras_tab(self.tab_scrolls[3].inner)
 
     @staticmethod
     def _columns(inner, count=3):
@@ -1279,6 +1491,17 @@ class App(tk.Tk):
         self.shock_a.pack(fill="x")
         self.shock_b.pack(fill="x")
         self.chat.pack(fill="x")
+
+    def _build_dps_tab(self, inner):
+        """The DPS mode, the two ways of using the distance, the detection and the sockets of the avatar."""
+        cols = self._columns(inner)
+        self.dps_mode = DpsModeCard(cols[0], self)
+        self.dps_freq = DpsFrequencyCard(cols[1], self)
+        self.dps_power = DpsPowerCard(cols[1], self)
+        self.dps_sockets = DpsSocketsCard(cols[2], self)
+        self.dps_detection = DpsDetectionCard(cols[2], self)
+        for card in (self.dps_mode, self.dps_freq, self.dps_power, self.dps_sockets, self.dps_detection):
+            card.pack(fill="x", pady=(0, 10))
 
     def _build_extras_tab(self, inner):
         """VRChat OSC, the intensity balance, the AI (Claude Code / MCP) and the log."""
@@ -1407,6 +1630,11 @@ class App(tk.Tk):
         self.shock_a.refresh()
         self.shock_b.refresh()
         self.chat.refresh()
+        self.dps_mode.refresh(snap)
+        self.dps_sockets.refresh()
+        self.dps_freq.refresh()
+        self.dps_power.refresh()
+        self.dps_detection.refresh()
         if shock["ignored_count"] != self._ignored_seen:    # a new touch that did not fire: say so where it is seen
             self._ignored_seen = shock["ignored_count"]
             self.flash("Shock trigger: a touch was ignored — " + shock["ignored_reason"], RED, 10000)

@@ -1,4 +1,8 @@
-"""Bluetooth layer: transport (bleak or simulated) and the 100 ms send loop.
+"""Bluetooth layer: transport (bleak or simulated) and the send loop.
+
+The protocol wants one B0 packet every 100 ms. To keep the delay between a click and the device as short as possible
+("instant send", Settings.fast_send), a change of the desired output WAKES the loop, which sends the next packet right
+away (never sooner than MIN_GAP after the previous one) and restarts the 100 ms rhythm from there.
 
 On Windows bleak has to run in a thread with its own asyncio loop (the GUI uses the main
 thread), which is why `AsyncThread` exists.
@@ -56,6 +60,7 @@ class BleakTransport:
     def __init__(self) -> None:
         self.client = None
         self._write_response = False
+        self._params_request = None   # must stay referenced: releasing it gives the short interval back
 
     @property
     def connected(self) -> bool:
@@ -104,7 +109,28 @@ class BleakTransport:
             raise RuntimeError("characteristic 0x150A not found — this device does not look like a Coyote 3.0")
         self._write_response = "write-without-response" not in char.properties
         await client.start_notify(protocol.CHAR_NOTIFY, lambda _c, data: on_notify(bytes(data)))
-        return {"name": device.name or protocol.DEVICE_NAME, "address": device.address}
+        info = {"name": device.name or protocol.DEVICE_NAME, "address": device.address}
+        info["low_latency"] = self._request_low_latency(client)
+        return info
+
+    def _request_low_latency(self, client) -> str:
+        """Asks Windows 11 for a short Bluetooth connection interval (about 15 ms instead of 30-60 ms): every packet then
+        reaches the device sooner. Best effort: returns the request status, or "" when it is not available."""
+        try:
+            from winrt.windows.devices.bluetooth import BluetoothLEPreferredConnectionParameters as Preferred
+            requester = client._backend._requester          # the WinRT BluetoothLEDevice behind bleak
+            self._params_request = requester.request_preferred_connection_parameters(Preferred.throughput_optimized)
+            return str(getattr(self._params_request.status, "name", self._params_request.status))
+        except Exception:
+            return ""
+
+    def connection_interval_ms(self) -> Optional[float]:
+        """The interval the link is really using right now (diagnostic only)."""
+        try:
+            params = self.client._backend._requester.get_connection_parameters()
+            return params.connection_interval * 1.25
+        except Exception:
+            return None
 
     async def write(self, data: bytes) -> None:
         await self.client.write_gatt_char(protocol.CHAR_WRITE, data, response=self._write_response)
@@ -117,6 +143,12 @@ class BleakTransport:
             return None
 
     async def disconnect(self) -> None:
+        request, self._params_request = self._params_request, None
+        if request is not None:
+            try:
+                request.close()
+            except Exception:
+                pass
         client, self.client = self.client, None
         if client is not None and client.is_connected:
             await client.disconnect()
@@ -189,20 +221,23 @@ class SimulatedTransport:
 # Intensity sync (doc recommendation: sequence number + wait for B1)
 # ======================================================================================
 class IntensitySync:
-    ACK_TIMEOUT = 0.5
+    ACK_TIMEOUT = 0.25   # the device answers right away; a lost answer must not hold increases back for long
 
     def __init__(self) -> None:
         self.sent: list[Optional[int]] = [None, None]
         self._seq = 0
         self._pending = 0
         self._pending_at = 0.0
+        self.waiting = False   # an increase is being held back until the B1 of the previous one arrives
 
     def reset(self) -> None:
         self.sent = [None, None]
         self._pending = 0
+        self.waiting = False
 
     def next(self, desired: tuple[int, int], now: float) -> tuple[int, int, int, int, int]:
         """-> (seq, interp_a, interp_b, value_a, value_b). Only resends the intensity when it changes."""
+        self.waiting = False
         if self._pending and now - self._pending_at > self.ACK_TIMEOUT:
             self._pending = 0
         diff = [self.sent[i] != desired[i] for i in (0, 1)]
@@ -214,6 +249,7 @@ class IntensitySync:
         zero_only = all(desired[i] == 0 for i in (0, 1) if diff[i])
         # increases wait for B1; decreases and zeroing (safety) go straight through
         if self._pending and not (decrease or zero_only):
+            self.waiting = True
             return 0, protocol.KEEP, protocol.KEEP, 0, 0
         modes = [protocol.ABS if diff[i] else protocol.KEEP for i in (0, 1)]
         vals = [desired[i] if diff[i] else 0 for i in (0, 1)]
@@ -227,16 +263,22 @@ class IntensitySync:
         self._pending, self._pending_at = self._seq, now
         return self._seq, modes[0], modes[1], vals[0], vals[1]
 
-    def on_b1(self, seq: int) -> None:
+    def on_b1(self, seq: int) -> bool:
+        """True when this answer releases an increase that is waiting (send it now)."""
         if seq and seq == self._pending:
             self._pending = 0
+            if self.waiting:
+                self.waiting = False
+                return True
+        return False
 
 
 # ======================================================================================
 # Connection + send loop
 # ======================================================================================
 class CoyoteLink:
-    PERIOD = 0.1  # the protocol requires a B0 every 100 ms
+    PERIOD = 0.1    # the protocol requires a B0 every 100 ms
+    MIN_GAP = 0.03  # a packet sent early because something changed never follows the previous one sooner than this
 
     def __init__(self, control: Controller, settings: Settings, transport, log: Optional[Callable[[str], None]] = None):
         self.control = control
@@ -254,8 +296,11 @@ class CoyoteLink:
         self._want = False
         self._lost = False
         self._task: Optional[asyncio.Task] = None
+        self._battery_task: Optional[asyncio.Task] = None
+        self._interval_task: Optional[asyncio.Task] = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._wake = asyncio.Event()
+        control.on_change = self.changed   # every change of the desired output sends the next packet right away
 
     # ---------------------------------------------------------------- API (coroutines on the BLE loop)
     async def connect(self, address: Optional[str] = None) -> None:
@@ -283,6 +328,11 @@ class CoyoteLink:
         if loop is not None and not loop.is_closed():
             loop.call_soon_threadsafe(self._wake.set)
 
+    def changed(self) -> None:
+        """The desired output changed (window, VRChat, AI, shock, DPS): send it now unless instant send is switched off."""
+        if self.settings.fast_send and self.state == "connected":
+            self.poke()
+
     def status(self) -> dict:
         return {
             "state": self.state, "connected": self.state == "connected", "name": self.name,
@@ -301,7 +351,8 @@ class CoyoteLink:
         msg = protocol.parse_b1(data)
         if msg is not None:
             self.control.set_actual(msg.a, msg.b)
-            self.sync.on_b1(msg.seq)
+            if self.sync.on_b1(msg.seq) and self.settings.fast_send:
+                self.poke()   # the increase that was waiting for this answer goes out now
 
     async def _supervisor(self, address: Optional[str]) -> None:
         backoff = 1.0
@@ -321,6 +372,9 @@ class CoyoteLink:
                     self.control.reset_on_connect()
                     self._set_state("connected")
                     self.log(f"Connected to {self.name} ({self.address})")
+                    if info.get("low_latency"):
+                        self.log(f"Bluetooth: asked Windows for a low-latency connection ({info['low_latency']})")
+                        self._interval_task = asyncio.create_task(self._log_interval())
                     await self._stream()
                     if self._want:
                         self.log("Bluetooth connection lost")
@@ -346,6 +400,9 @@ class CoyoteLink:
             self.log("Bluetooth disconnected")
 
     async def _goodbye(self) -> None:
+        for task in (self._battery_task, self._interval_task):
+            if task is not None and not task.done():
+                task.cancel()
         if self.transport.connected:
             try:  # leave the device at zero before exiting
                 await self.transport.write(protocol.encode_zero())
@@ -363,11 +420,27 @@ class CoyoteLink:
             s.freq_balance_a, s.freq_balance_b, s.width_balance_a, s.width_balance_b,
         )
 
+    async def _read_battery(self) -> None:
+        """In its own task: a slow read must never hold a packet back."""
+        try:
+            self.battery = await asyncio.wait_for(self.transport.read_battery(), timeout=1.5)
+        except Exception:
+            pass
+
+    async def _log_interval(self) -> None:
+        """Diagnostic: the connection interval Windows actually gave us, a few seconds after connecting."""
+        await asyncio.sleep(3.0)
+        read = getattr(self.transport, "connection_interval_ms", None)
+        value = read() if read is not None and self.transport.connected else None
+        if value is not None:
+            self.log(f"Bluetooth connection interval: {value:.1f} ms")
+
     async def _stream(self) -> None:
         loop = asyncio.get_running_loop()
         next_t = last = loop.time()
         battery_at = -1e9
         while self._want and self.transport.connected and not self._lost:
+            self._wake.clear()   # whatever changes from here on wakes the loop for the next packet
             now = loop.time()
             frame = self.control.step(now - last)
             last = now
@@ -379,12 +452,10 @@ class CoyoteLink:
                 protocol.encode_b0(seq, ia, ib, sa, sb, frame.freq[0], frame.width[0], frame.freq[1], frame.width[1])
             )
             self.n_writes += 1
-            if now - battery_at > 60.0:
+            sent_at = time.perf_counter()
+            if now - battery_at > 60.0 and (self._battery_task is None or self._battery_task.done()):
                 battery_at = now
-                try:
-                    self.battery = await asyncio.wait_for(self.transport.read_battery(), timeout=1.5)
-                except Exception:
-                    pass
+                self._battery_task = asyncio.create_task(self._read_battery())
             next_t += self.PERIOD
             delay = next_t - loop.time()
             if delay < -1.0:  # stalled for a long time: restart the cadence instead of "catching up"
@@ -392,8 +463,11 @@ class CoyoteLink:
             if delay > 0:
                 try:
                     await asyncio.wait_for(self._wake.wait(), timeout=delay)
-                    self._wake.clear()
-                    next_t = loop.time()  # woke early (emergency stop/disconnect): restart the cadence
+                    # measured with perf_counter: the event loop's own clock is only ~16 ms precise on Windows and may
+                    # let a sleep end early
+                    while (gap := sent_at + self.MIN_GAP - time.perf_counter()) > 0:
+                        await asyncio.sleep(gap)
+                    next_t = loop.time()  # woke early (a change, emergency stop, disconnect): restart the cadence
                 except asyncio.TimeoutError:
                     pass
             else:

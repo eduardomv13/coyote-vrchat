@@ -198,6 +198,106 @@ namespace CoyotePanel.Editor
             return Persist(m, "CoyotePrism");
         }
 
+        // a flat convex polygon facing `normal`, appended to the mesh lists
+        static void AddFlat(List<Vector3> V, List<Vector3> N, List<Vector2> UV, List<int> tris, Vector3[] pts, Vector3 normal)
+        {
+            int b = V.Count;
+            foreach (var p in pts) { V.Add(p); N.Add(normal); UV.Add(Vector2.zero); }
+            for (int i = 1; i + 1 < pts.Length; i++)
+            {
+                // Unity draws the side that Cross(second - first, third - first) points to
+                bool flip = Vector3.Dot(Vector3.Cross(pts[i] - pts[0], pts[i + 1] - pts[0]), normal) < 0f;
+                tris.Add(b); tris.Add(b + (flip ? i + 1 : i)); tris.Add(b + (flip ? i : i + 1));
+            }
+        }
+
+        // Block letters for the A / B buttons, centered on (0, 0), in meters. They are drawn here as geometry (no font is
+        // needed): `faces` are convex pieces of the front, `edges` are the outline as polylines that keep the letter on
+        // their LEFT (counter-clockwise around it, clockwise around its holes) - that tells which way each side faces.
+        sealed class LetterShape
+        {
+            const float H = 0.026f;     // height of both letters
+            public readonly List<Vector2[]> faces = new List<Vector2[]>();
+            public readonly List<Vector2[]> edges = new List<Vector2[]>();
+
+            static Vector2 P(float x, float y) { return new Vector2(x, y); }
+
+            public static LetterShape A()
+            {
+                const float W = 0.025f, TOP = 0.0062f, LEG = 0.0064f;       // width, flat top, horizontal width of a leg
+                const float y0 = -H / 2f, y1 = H / 2f, c0 = y0 + 0.0052f, c1 = c0 + 0.0048f;   // c0..c1: the crossbar
+                const float k = (W - TOP) / 2f / H;                          // slope of the legs
+                System.Func<float, float> outer = delegate (float y) { return -W / 2f + k * (y - y0); };   // left leg
+                System.Func<float, float> inner = delegate (float y) { return outer(y) + LEG; };
+                float apex = y0 + (W / 2f - LEG) / k;                        // where the two inner edges meet
+                var s = new LetterShape();
+                var cuts = new[] { y0, c0, c1, apex };
+                foreach (var m in new[] { 1f, -1f })                         // left leg, then its mirror image
+                    for (int i = 0; i < 3; i++)
+                        s.faces.Add(new[] { P(m * outer(cuts[i]), cuts[i]), P(m * inner(cuts[i]), cuts[i]),
+                                            P(m * inner(cuts[i + 1]), cuts[i + 1]), P(m * outer(cuts[i + 1]), cuts[i + 1]) });
+                s.faces.Add(new[] { P(inner(c0), c0), P(-inner(c0), c0), P(-inner(c1), c1), P(inner(c1), c1) });
+                s.faces.Add(new[] { P(-TOP / 2f, y1), P(TOP / 2f, y1), P(-outer(apex), apex), P(0f, apex), P(outer(apex), apex) });
+                s.edges.Add(new[] { P(outer(y0), y0), P(inner(y0), y0), P(inner(c0), c0), P(-inner(c0), c0), P(-inner(y0), y0),
+                                    P(-outer(y0), y0), P(TOP / 2f, y1), P(-TOP / 2f, y1), P(outer(y0), y0) });
+                s.edges.Add(new[] { P(inner(c1), c1), P(0f, apex), P(-inner(c1), c1), P(inner(c1), c1) });    // the hole
+                return s;
+            }
+
+            public static LetterShape B()
+            {
+                const float W = 0.0185f, STEM = 0.006f, BAR = 0.005f, SIDE = 0.0058f, MID = 0.0006f;
+                const float y0 = -H / 2f, y1 = H / 2f, x0 = -W / 2f, x1 = x0 + STEM;
+                const float lowTop = MID + BAR / 2f, upBottom = MID - BAR / 2f;
+                // two bowls: half ellipses, the upper one a little narrower
+                const float upRx = 0.0078f, upX = W / 2f - 0.0012f - upRx, lowRx = 0.0086f, lowX = W / 2f - lowRx;
+                var s = new LetterShape();
+                System.Action<float, float, float, float> box = delegate (float ax, float bx, float ay, float by)
+                {
+                    s.faces.Add(new[] { P(ax, ay), P(bx, ay), P(bx, by), P(ax, by) });
+                };
+                box(x0, x1, y0, y1);                                    // stem
+                box(x1, upX, y1 - BAR, y1);                             // top, middle and bottom bars
+                box(x1, Mathf.Max(upX, lowX), upBottom, lowTop);
+                box(x1, lowX, y0, y0 + BAR);
+                var low = Bowl(s, lowX, (y0 + lowTop) / 2f, lowRx, (lowTop - y0) / 2f, SIDE, BAR);
+                var up = Bowl(s, upX, (upBottom + y1) / 2f, upRx, (y1 - upBottom) / 2f, SIDE, BAR);
+                // outline: left, bottom, the two outer bowls, top
+                s.edges.Add(new[] { P(x0, y1), P(x0, y0), P(lowX, y0) });
+                s.edges.Add(low[0]);
+                s.edges.Add(up[0]);
+                s.edges.Add(new[] { P(upX, y1), P(x0, y1) });
+                // the two holes: up the stem, along the bar above, then round the inner bowl (clockwise) back to the bar below
+                foreach (var hole in new[] { new { b = low, bottom = y0 + BAR, top = upBottom }, new { b = up, bottom = lowTop, top = y1 - BAR } })
+                {
+                    var line = new List<Vector2> { P(x1, hole.bottom), P(x1, hole.top) };
+                    for (int i = hole.b[1].Length - 1; i >= 0; i--) line.Add(hole.b[1][i]);
+                    line.Add(P(x1, hole.bottom));
+                    s.edges.Add(line.ToArray());
+                }
+                return s;
+            }
+
+            // The right-hand half of an elliptic ring: adds its front and returns { outer arc, inner arc }, bottom to top.
+            static Vector2[][] Bowl(LetterShape s, float cx, float cy, float rx, float ry, float side, float bar)
+            {
+                const int N = 10;
+                var o = new Vector2[N + 1]; var i = new Vector2[N + 1];
+                for (int k = 0; k <= N; k++)
+                {
+                    float a = Mathf.PI * (k / (float)N - 0.5f);
+                    o[k] = P(cx + rx * Mathf.Cos(a), cy + ry * Mathf.Sin(a));
+                    i[k] = P(cx + (rx - side) * Mathf.Cos(a), cy + (ry - bar) * Mathf.Sin(a));
+                }
+                for (int k = 0; k < N; k++)
+                {
+                    s.faces.Add(new[] { o[k], o[k + 1], i[k + 1] });
+                    s.faces.Add(new[] { o[k], i[k + 1], i[k] });
+                }
+                return new[] { o, i };
+            }
+        }
+
         // Merges everything into one mesh, keeping track of which vertices belong to each button,
         // and creates one click blendshape per button (sinks by PRESS_DEPTH and shrinks by PRESS_SCALE).
         Mesh BuildStaticMesh(Mesh cube, Mesh prism, Mesh quad)
@@ -248,6 +348,31 @@ namespace CoyotePanel.Editor
             group(BS_UP, add(prism, cu, Vector3.zero, new Vector3(0.030f, 0.0255f, RELIEF_D), 1), cu);
             group(BS_DN, add(prism, cd, new Vector3(0f, 0f, 180f), new Vector3(0.030f, 0.0255f, RELIEF_D), 1), cd);
 
+            // the raised A and B (also gold, submesh 1): each channel's letter is its ZERO button
+            foreach (var lt in new[] { new { y = ROW_A, n = BS_AZERO, l = LetterShape.A() }, new { y = ROW_B, n = BS_BZERO, l = LetterShape.B() } })
+            {
+                var c = new Vector3(ZERO_X, lt.y, Z_RELIEF);
+                int start = V.Count;
+                foreach (var f in lt.l.faces)                       // the front, in convex pieces
+                {
+                    var pts = new Vector3[f.Length];
+                    for (int i = 0; i < f.Length; i++) pts[i] = c + new Vector3(f[i].x, f[i].y, -RELIEF_D / 2f);
+                    AddFlat(V, N, UV, subs[1], pts, Vector3.back);
+                }
+                foreach (var line in lt.l.edges)                    // the sides, along the outline
+                    for (int i = 0; i + 1 < line.Length; i++)
+                    {
+                        Vector2 p = line[i], q = line[i + 1];
+                        var outward = new Vector3(q.y - p.y, p.x - q.x, 0f).normalized;
+                        AddFlat(V, N, UV, subs[1], new[]
+                        {
+                            c + new Vector3(p.x, p.y, -RELIEF_D / 2f), c + new Vector3(q.x, q.y, -RELIEF_D / 2f),
+                            c + new Vector3(q.x, q.y, RELIEF_D / 2f), c + new Vector3(p.x, p.y, RELIEF_D / 2f),
+                        }, outward);
+                    }
+                group(lt.n, new Vector2Int(start, V.Count), c);
+            }
+
             // submesh 2: the textured plate
             add(quad, Vector3.zero, Vector3.zero, new Vector3(PW, PH, 1f), 2);
 
@@ -258,7 +383,7 @@ namespace CoyotePanel.Editor
             mesh.subMeshCount = 3;
             for (int i = 0; i < 3; i++) mesh.SetTriangles(subs[i], i);
 
-            foreach (var name in new[] { BS_AMINUS, BS_APLUS, BS_BMINUS, BS_BPLUS, BS_DN, BS_UP })
+            foreach (var name in new[] { BS_AMINUS, BS_APLUS, BS_BMINUS, BS_BPLUS, BS_DN, BS_UP, BS_AZERO, BS_BZERO })
             {
                 var deltas = new Vector3[V.Count];
                 var c = centers[name];

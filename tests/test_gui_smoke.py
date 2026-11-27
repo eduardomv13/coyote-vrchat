@@ -171,7 +171,7 @@ class _BooleanVar(_Var):
 
 def build_fake_tkinter():
     tk = types.ModuleType("tkinter")
-    for name in ("Tk", "Frame", "Label", "Button", "Checkbutton", "Entry", "Canvas", "Scrollbar"):
+    for name in ("Tk", "Frame", "Label", "Button", "Checkbutton", "Radiobutton", "Entry", "Canvas", "Scrollbar"):
         setattr(tk, name, type(name, (_W,), {}))
     tk.OptionMenu = _OptionMenu
     tk.Text = _Text
@@ -603,7 +603,7 @@ class GuiSmoke(unittest.TestCase):
         self.assertIn("25%", self.app.osc.lbl_values.cget("text"))
 
     # ---- shock trigger (ShockOSC contact)
-    # ---- the three tabs
+    # ---- the four tabs
     def tab_of(self, widget):
         """The index of the tab a widget lives in (found by walking up to the tab's scrollable area)."""
         node = widget
@@ -614,15 +614,18 @@ class GuiSmoke(unittest.TestCase):
             node = getattr(node, "master", None)
         return None
 
-    def test_the_window_has_three_tabs_with_the_right_cards(self):
-        self.assertEqual([title for _, title in self.app.notebook.tabs], ["Coyote settings", "Shock contact", "Extras"])
+    def test_the_window_has_four_tabs_with_the_right_cards(self):
+        self.assertEqual([title for _, title in self.app.notebook.tabs],
+                         ["Coyote settings", "Shock contact", "DPS penetration", "Extras"])
         app = self.app
         for card in (app.bt, app.panel_a, app.panel_b, app.pat, app.limits):
             self.assertEqual(self.tab_of(card), 0, card)
         for card in (app.shock, app.contacts, app.shock_a, app.shock_b, app.chat):
             self.assertEqual(self.tab_of(card), 1, card)
-        for card in (app.osc, app.ai, app.log):
+        for card in (app.dps_mode, app.dps_sockets, app.dps_freq, app.dps_power, app.dps_detection):
             self.assertEqual(self.tab_of(card), 2, card)
+        for card in (app.osc, app.ai, app.log):
+            self.assertEqual(self.tab_of(card), 3, card)
         self.refresh()
         self.assertEqual(self.app._refresh_errors, 0)
 
@@ -630,10 +633,74 @@ class GuiSmoke(unittest.TestCase):
         calls = []
         for i, scroll in enumerate(self.app.tab_scrolls):
             scroll.wheel = lambda delta, i=i: calls.append(i)
-        for tab in (0, 1, 2):
+        for tab in (0, 1, 2, 3):
             self.app.notebook.select(tab)
             self.app._on_wheel(click(120))
-        self.assertEqual(calls, [0, 1, 2])
+        self.assertEqual(calls, [0, 1, 2, 3])
+
+    # ---- DPS tab
+    def sensor(self, socket, kind, value):
+        self.engine._on_osc(f"/avatar/parameters/CoyoteDPS/{socket}/{kind}", [float(value)])
+
+    def test_dps_starts_off_and_the_radio_buttons_choose_the_mode(self):
+        self.assertEqual(self.app.dps_mode.v_mode.get(), "off")
+        self.app.dps_mode.v_mode.set("power")
+        self.app.dps_mode._mode()
+        self.assertEqual(self.engine.control.dps_mode, "power")
+        self.engine.control.set_dps_mode("freq")
+        self.refresh()
+        self.assertEqual(self.app.dps_mode.v_mode.get(), "freq")
+        self.assertEqual(self.app._refresh_errors, 0)
+
+    def test_dps_sockets_appear_with_their_routing_and_closeness(self):
+        self.refresh()
+        self.assertIn("No sensor seen yet", self.app.dps_sockets.lbl_empty.cget("text"))
+        self.sensor("Handjob_Left", "Sock", 0.9)           # 5 cm away, inside the 20 cm range
+        self.refresh()
+        row = self.app.dps_sockets.rows["Handjob_Left"]
+        self.assertIn("75% close", row["level"].cget("text"))
+        row["b"].set(False)
+        self.app.dps_sockets._route("Handjob_Left")
+        self.assertEqual(self.engine.settings.dps_sockets, [{"name": "Handjob_Left", "a": True, "b": False}])
+        self.app.dps_sockets._forget("Handjob_Left")
+        self.refresh()
+        self.assertEqual(self.app.dps_sockets.rows, {})
+        self.assertEqual(self.app._refresh_errors, 0)
+
+    def test_dps_channel_line_shows_what_would_be_sent(self):
+        self.engine.control.set_intensity("AB", 80, "gui")
+        self.app.dps_mode.v_mode.set("power")
+        self.app.dps_mode._mode()
+        self.refresh()
+        self.assertIn("not connected  →  power 0 (panel 80)", self.app.dps_mode.lbl["A"].cget("text"))
+        self.sensor("Pussy", "Sock", 1.0)                     # touching
+        self.refresh()
+        self.assertIn("100% close  →  power 80 (panel 80)", self.app.dps_mode.lbl["A"].cget("text"))
+        self.app.dps_mode.v_b.set(False)
+        self.app.dps_mode._channels()
+        self.refresh()
+        self.assertIn("not controlled by DPS", self.app.dps_mode.lbl["B"].cget("text"))
+        self.assertEqual(self.app._refresh_errors, 0)
+
+    def test_dps_sliders_apply_on_release_and_follow_the_settings(self):
+        for card, key, value in ((self.app.dps_freq, "dps_freq_near_hz", 80), (self.app.dps_power, "dps_power_min_pct", 40),
+                                 (self.app.dps_detection, "dps_socket_range_cm", 30)):
+            _, slider, _ = card.rows[key]
+            slider.value = float(value)
+            slider.release(slider.value)
+            self.assertEqual(getattr(self.engine.settings, key), value)
+        self.engine.configure_dps(dps_power_max_pct=90)
+        self.refresh()
+        self.assertEqual(self.app.dps_power.rows["dps_power_max_pct"][1].value, 90)
+        self.app.dps_freq.v_silent.set(True)
+        self.app.dps_freq._silent()
+        self.assertTrue(self.engine.settings.dps_freq_silent_idle)
+
+    def test_instant_send_checkbox_is_saved(self):
+        self.assertTrue(self.app.bt.v_fast.get())
+        self.app.bt.v_fast.set(False)
+        self.app.bt._fast()
+        self.assertFalse(self.engine.settings.fast_send)
 
     # ---- the shock trigger card
     def test_one_click_switches_the_shock_trigger_on_and_off_without_asking(self):

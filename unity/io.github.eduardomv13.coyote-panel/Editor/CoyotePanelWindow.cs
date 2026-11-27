@@ -161,6 +161,32 @@ namespace CoyotePanel.Editor
                 }
             }
 
+            EditorGUILayout.Space(8);
+            EditorGUILayout.LabelField("DPS sensors (SPS sockets)", EditorStyles.boldLabel);
+            int sockets = avatar != null ? DpsSensors.FindSockets(avatar).Count : 0;
+            EditorGUILayout.HelpBox(
+                "Contact receivers on every SPS socket of the avatar, so that the PC program's 'DPS penetration' tab can use the " +
+                "distance to other players' sockets and plugs. Sockets found: " + sockets + ". " +
+                (DpsSensors.IsInstalled(avatar) ? "Sensors are installed." : "No sensors yet."), MessageType.Info);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                using (new EditorGUI.DisabledScope(sockets == 0))
+                {
+                    if (GUILayout.Button("Install DPS sensors"))
+                    {
+                        try { lastMessage = DpsSensors.Install(avatar); lastType = MessageType.Info; Debug.Log("[CoyotePanel] " + lastMessage); }
+                        catch (System.Exception e) { lastMessage = e.Message; lastType = MessageType.Error; Debug.LogError(e); }
+                    }
+                }
+                using (new EditorGUI.DisabledScope(!DpsSensors.IsInstalled(avatar)))
+                {
+                    if (GUILayout.Button("Remove DPS sensors"))
+                    {
+                        lastMessage = "removed " + DpsSensors.Remove(avatar) + " DPS sensors"; lastType = MessageType.Info;
+                    }
+                }
+            }
+
             if (!string.IsNullOrEmpty(lastMessage)) EditorGUILayout.HelpBox(lastMessage, lastType);
             EditorGUILayout.EndScrollView();
             if (GUI.changed) options.Save();

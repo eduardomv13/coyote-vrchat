@@ -30,6 +30,26 @@ DEFAULT_CONTACT = "ShockOsc/_all"      # the contact of the ShockOSC / OpenShock
 DEFAULT_CHATBOX_TEXT = "Shock {shock}"
 MAX_SHOCK_TRIGGERS = 8
 SHOCK_CHANNELS = ("a", "b")            # the two channels have their own random power and duration
+MAX_DPS_SOCKETS = 16
+
+
+def normalize_dps_sockets(value) -> list:
+    """A clean list of {"name", "a", "b"} for the DPS sockets: empty and repeated names dropped, at most MAX_DPS_SOCKETS.
+    Unlike a shock trigger, a socket may drive no channel at all (it is simply ignored)."""
+    if not isinstance(value, (list, tuple)):
+        return []
+    out, seen = [], set()
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        out.append({"name": name, "a": bool(item.get("a", True)), "b": bool(item.get("b", True))})
+        if len(out) >= MAX_DPS_SOCKETS:
+            break
+    return out
 
 
 def default_triggers() -> list:
@@ -64,6 +84,8 @@ class Settings:
     # --- Bluetooth
     device_address: str = ""
     auto_reconnect: bool = True
+    # "Instant send": a change goes to the device right away instead of waiting for the next 100 ms tick
+    fast_send: bool = True
     # --- limits (apply to every source)
     max_intensity_a: int = 200        # ceiling of channel A: the soft limit written to the device (BF) and the cap for every source
     max_intensity_b: int = 200        # the same for channel B
@@ -84,7 +106,22 @@ class Settings:
     osc_param_b: str = "CoyoteB"
     osc_param_stop: str = "CoyoteStop"
     osc_param_freq: str = "CoyoteFreq"   # Int in Hz (1..100) -> frequency of BOTH channels
+    osc_param_zero_a: str = "CoyoteZeroA"   # Bool: true = channel A to 0 right now (the panel's ZERO button)
+    osc_param_zero_b: str = "CoyoteZeroB"
     osc_timeout_s: int = 0            # 0 = off; >0 zeroes the OSC channels if VRChat goes silent
+    # --- DPS penetration control (see dps.py). The mode itself is not saved: it always starts off.
+    dps_channel_a: bool = True        # which channels the DPS mode controls
+    dps_channel_b: bool = True
+    dps_freq_far_hz: int = 10         # "distance -> frequency": far / just connected ... all the way
+    dps_freq_near_hz: int = 100
+    dps_freq_silent_idle: bool = False   # "distance -> frequency": nothing connected = silent instead of the far frequency
+    dps_power_min_pct: int = 50       # "distance -> power": % of the panel's power on connecting ... all the way
+    dps_power_max_pct: int = 100
+    dps_socket_range_cm: int = 20     # another player's socket counts as connected within this distance
+    dps_plug_start_cm: int = 5        # a plug counts as connected from this far before its tip reaches the entrance
+    dps_release_ms: int = 300         # keep the last value this long when contact flickers off
+    dps_silence_timeout_s: int = 30   # 0 = off; no OSC at all for this long = nothing connected
+    dps_sockets: list = field(default_factory=list)   # {"name", "a", "b"}, discovered from the avatar's sensors
     # --- shock trigger: someone touches a contact on the avatar -> a timed shock at a random power, per channel
     shock_enabled: bool = False       # NOT persisted: always starts off
     # each channel draws its own power (% of the intensity ceiling) and its own duration (1..30 s) between these limits
@@ -154,8 +191,17 @@ class Settings:
         except (TypeError, ValueError):
             self.default_freq_hz = 50.0
         self.osc_host = str(self.osc_host or "127.0.0.1")
-        for name in ("osc_param_a", "osc_param_b", "osc_param_stop", "osc_param_freq"):
+        for name in ("osc_param_a", "osc_param_b", "osc_param_stop", "osc_param_freq", "osc_param_zero_a",
+                     "osc_param_zero_b"):
             setattr(self, name, str(getattr(self, name) or "").strip())
+        for name, lo, hi, default in (("dps_freq_far_hz", 1, 100, 10), ("dps_freq_near_hz", 1, 100, 100),
+                                      ("dps_power_min_pct", 0, 100, 50), ("dps_power_max_pct", 0, 100, 100),
+                                      ("dps_socket_range_cm", 2, 45, 20), ("dps_plug_start_cm", 0, 30, 5),
+                                      ("dps_release_ms", 0, 2000, 300), ("dps_silence_timeout_s", 0, 600, 30)):
+            setattr(self, name, _clamp_int(getattr(self, name), lo, hi, default))
+        for name in ("dps_channel_a", "dps_channel_b", "dps_freq_silent_idle", "fast_send"):
+            setattr(self, name, bool(getattr(self, name)))
+        self.dps_sockets = normalize_dps_sockets(self.dps_sockets)
         self.ai_enabled = bool(self.ai_enabled)
         self.osc_enabled = bool(self.osc_enabled)
         self.auto_reconnect = bool(self.auto_reconnect)

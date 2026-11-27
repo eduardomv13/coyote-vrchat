@@ -161,8 +161,8 @@ check("initial: plate A='  0' B='  0' F=' 50'", (text_bar(o, "A"), text_bar(o, "
       (text_bar(o, "A"), text_bar(o, "B"), text_freq(o)))
 
 # ---------------------------------------------------------------- helpers for the physical inputs
-# The slider is a BOOST (0..+30, steps of 2) on top of the value the channel had when it was grabbed. The controller walks ONE
-# step per frame along the chain of Boost states, so reaching the full boost takes up to 17 frames: BOOST_FRAMES is enough.
+# The slider is a BOOST (0..+30, steps of 2) on top of the value the channel had when it was grabbed. Every Boost state jumps
+# straight to the level where the grip is, so any pull takes 1-2 frames (see 6e); BOOST_FRAMES leaves plenty of room.
 BOOST_FRAMES = 40
 
 
@@ -363,8 +363,8 @@ for _ in range(40):
     s.frames(1)
     seen.append(s.p["CoyotePad/ValA"])
 check("boost: a jump to the end of the bar never shows more than 130", max(seen) == 130 and min(seen) >= 100, (min(seen), max(seen)))
-check("boost: ... and it gets there within 20 frames", seen.index(130) <= 20, seen.index(130))
-check("boost: the value only goes up by steps of 2 on the way", all(b - a in (0, 2) for a, b in zip(seen, seen[1:])), seen[:20])
+check("boost: ... and it gets there within 3 frames of the grab", seen.index(130) <= 2, seen.index(130))
+check("boost: it jumps straight there (no intermediate levels on the way)", set(seen) <= {100, 130}, seen[:6])
 let_go(s, "A")
 check("boost: back to 100", s.p["CoyotePad/ValA"] == 100)
 
@@ -538,14 +538,24 @@ for trial in range(40):
                 v = s.p["CoyotePad/Val" + c]
                 lo = base[c]
                 hi = (0 if latched[c] else min(200, base[c] + 30)) if held[c] else base[c]
-                # CoyoteA/B are copied from the value the panel had at the end of the PREVIOUS frame (the Mirror layer runs first):
-                # exactly one frame behind (after a release or a Zero they still show the old value for one frame), never above 1.0
-                if not (lo <= v <= hi) or s.p["Coyote" + c] > 1.0 + 1e-9 or abs(s.p["Coyote" + c] - before[c] / 200.0) > 1e-9:
-                    violations.append((trial, c, v, lo, hi, held[c]))
+                # every driver that changes a value writes CoyoteA/B too, so the PC program hears it in the SAME frame (not one
+                # behind, as when only the Mirror layer copied it), and it is never above 1.0
+                if not (lo <= v <= hi) or s.p["Coyote" + c] > 1.0 + 1e-9 or abs(s.p["Coyote" + c] - v / 200.0) > 1e-9:
+                    violations.append((trial, c, v, lo, hi, held[c], before[c]))
 
     for step in range(120):
         c = rnd.choice("AB")
         act = rnd.random()
+        if rnd.random() < 0.06:                              # one channel's ZERO button: it goes to 0, a held one stays there
+            n = "CoyotePad/%sZero_Touch%s" % (c, rnd.choice(["Self", "Others"]))
+            s.p[n] = 1
+            base[c] = 0
+            if held[c]:
+                latched[c] = True
+            watch(rnd.choice([2, 4, 8]))
+            s.p[n] = 0
+            watch(8)
+            continue
         if rnd.random() < 0.06:                              # Zero channels or STOP: both channels go to 0, a held one stays there
             trig = rnd.choice(["CoyotePad/Zero", "CoyoteStop"])
             s.p[trig] = 1
@@ -619,6 +629,97 @@ for trial in range(40):
         latched[c] = False
     watch(10)
 check("random play, 40 sessions x 120 actions: the boost rules hold on every frame", not violations, violations[:4])
+
+# ---------------------------------------------------------------- 6e. the slider answers at once, from anywhere to anywhere
+# Every combination of level, current position and new position: two frames after the grip moves, the value is the new level
+# (or the highest one that fits under 200), and CoyoteA already says it in the same frame.
+def stretch_of(level_index):
+    return 0.03 + (0.97 - 0.03) * level_index / 15.0      # the middle of a level's range
+
+
+bad = []
+for base_level in (0, 10, 50, 100, 170, 172, 180, 188, 190, 198, 200):
+    s = Sim(); s.frames(2)
+    s.p["CoyotePad/ValA"] = base_level; s.frames(3)
+    s.p["CoyotePad/PbA_IsGrabbed"] = 1; s.p["CoyotePad/PbA_Stretch"] = 0.0; s.frames(4)
+    for first in range(16):
+        for then in range(16):
+            for target in (first, then):
+                s.p["CoyotePad/PbA_Stretch"] = stretch_of(target)
+                s.frames(2)
+                expect = base_level + min(2 * target, (200 - base_level) // 2 * 2)
+                got = (s.p["CoyotePad/ValA"], round(s.p["CoyoteA"] * 200, 6), s.p["CoyotePad/BoostA_f"])
+                if got[0] != expect or abs(got[1] - expect) > 1e-6 or got[2] != expect - base_level:
+                    bad.append((base_level, first, then, target, expect, got))
+check("slider: from any position to any position in 2 frames, never above 200 (11 levels x 16 x 16 moves)", not bad, bad[:4])
+s = Sim(); s.frames(2)
+s.p["CoyotePad/PbA_IsGrabbed"] = 1; s.p["CoyotePad/PbA_Stretch"] = 1.0; s.frames(3)
+s.p["CoyotePad/PbA_Stretch"] = 0.0; s.frames(1)
+check("slider: from the end back to rest in ONE frame", s.p["CoyotePad/ValA"] == 0 and s.p["CoyoteA"] == 0, (s.p["CoyotePad/ValA"], s.p["CoyoteA"]))
+s = Sim(); s.frames(2)
+tap(s, "APlus", down=1, up=0)
+check("button: one frame after the touch, CoyoteA already says 10/200", abs(s.p["CoyoteA"] - 10 / 200.0) < 1e-9, s.p["CoyoteA"])
+
+# ---------------------------------------------------------------- 6f. the ZERO button (A / B letter) of each channel
+for ch, other in (("A", "B"), ("B", "A")):
+    for who in ("Self", "Others"):
+        s = Sim(); s.frames(2)
+        set_level(s, ch, 60); set_level(s, other, 40)
+        s.p["CoyotePad/%sZero_Touch%s" % (ch, who)] = 1; s.frames(1)
+        now = (s.p["CoyotePad/Val" + ch], s.p["Coyote" + ch], s.p["CoyoteZero" + ch])
+        check("zero %s (%s): one frame after the touch it is 0 and CoyoteZero%s is true" % (ch, who, ch), now == (0, 0, 1), now)
+        check("zero %s (%s): %s is untouched" % (ch, who, other), s.p["CoyotePad/Val" + other] == 40 and s.p["CoyoteZero" + other] == 0)
+        s.frames(60)
+        check("zero %s (%s): a finger resting on it keeps it at 0, CoyoteZero%s stays true" % (ch, who, ch),
+              s.p["CoyotePad/Val" + ch] == 0 and s.p["CoyoteZero" + ch] == 1)
+        s.p["CoyotePad/%sZero_Touch%s" % (ch, who)] = 0; s.frames(10)
+        check("zero %s (%s): leaving the button drops CoyoteZero%s back to false" % (ch, who, ch), s.p["CoyoteZero" + ch] == 0)
+        tap(s, ch + "Plus")
+        check("zero %s (%s): afterwards + works from 0 (10)" % (ch, who), s.p["CoyotePad/Val" + ch] == 10, s.p["CoyotePad/Val" + ch])
+    # at 0 on the panel the pulse is still sent: the level may have been set in the PC program
+    s = Sim(); s.frames(2)
+    s.p["CoyotePad/%sZero_TouchSelf" % ch] = 1; s.frames(2)
+    check("zero %s at 0: CoyoteZero%s still pulses (the PC program may hold a level)" % (ch, ch), s.p["CoyoteZero" + ch] == 1)
+    s.p["CoyotePad/%sZero_TouchSelf" % ch] = 0; s.frames(10)
+    # while the slider is held (or posed): 0 stays 0 until it is let go, and the old value never comes back
+    for pose in (0, 1):
+        s = Sim(); s.frames(2)
+        set_level(s, ch, 70); set_level(s, other, 40)
+        grab(s, ch, 1.0); grab(s, other, 1.0)
+        if pose:
+            s.p["CoyotePad/Pb%s_IsPosed" % ch] = 1; s.p["CoyotePad/Pb%s_IsGrabbed" % ch] = 0; s.frames(3)
+        tap(s, ch + "Zero")
+        tag = "zero %s while %s" % (ch, "posed" if pose else "held")
+        check(tag + ": 0 at once, marker at 0", (s.p["CoyotePad/Val" + ch], s.p["Coyote" + ch], s.p["CoyotePad/Boost%s_f" % ch]) == (0, 0, 0))
+        check(tag + ": the other channel keeps its boost (70)", s.p["CoyotePad/Val" + other] == 70, s.p["CoyotePad/Val" + other])
+        if not pose:
+            for st in (0.0, 0.5, 1.0, 0.2):
+                s.p["CoyotePad/Pb%s_Stretch" % ch] = st; s.frames(10)
+            check(tag + ": moving the grip adds nothing", s.p["CoyotePad/Val" + ch] == 0 and s.p["Coyote" + ch] == 0)
+        let_go(s, ch)
+        check(tag + ": letting go keeps 0", s.p["CoyotePad/Val" + ch] == 0 and s.p["Coyote" + ch] == 0, s.p["CoyotePad/Val" + ch])
+        grab(s, ch, 1.0)
+        check(tag + ": a new grab boosts from 0", s.p["CoyotePad/Val" + ch] == 30, s.p["CoyotePad/Val" + ch])
+        let_go(s, ch); let_go(s, other)
+    # the same frame as letting go, and as grabbing
+    s = Sim(); s.frames(2)
+    set_level(s, ch, 50); grab(s, ch, 1.0)
+    s.p["CoyotePad/Pb%s_IsGrabbed" % ch] = 0; s.p["CoyotePad/Pb%s_Stretch" % ch] = 0.0
+    s.p["CoyotePad/%sZero_TouchSelf" % ch] = 1; s.frames(10); s.p["CoyotePad/%sZero_TouchSelf" % ch] = 0; s.frames(10)
+    check("zero %s in the same frame as letting go: stays 0" % ch, s.p["CoyotePad/Val" + ch] == 0 and s.p["Coyote" + ch] == 0, s.p["CoyotePad/Val" + ch])
+    s = Sim(); s.frames(2)
+    set_level(s, ch, 50)
+    s.p["CoyotePad/Pb%s_IsGrabbed" % ch] = 1; s.p["CoyotePad/Pb%s_Stretch" % ch] = 1.0
+    s.p["CoyotePad/%sZero_TouchSelf" % ch] = 1; s.frames(10); s.p["CoyotePad/%sZero_TouchSelf" % ch] = 0; s.frames(10)
+    let_go(s, ch)
+    check("zero %s in the same frame as grabbing: 0, and letting go keeps 0" % ch, s.p["CoyotePad/Val" + ch] == 0, s.p["CoyotePad/Val" + ch])
+# "Zero channels" in the menu also pulses both, so the PC program zeroes even values it was given elsewhere
+s = Sim(); s.frames(2)
+s.p["CoyotePad/Zero"] = 1; s.frames(2)
+check("menu Zero channels: CoyoteZeroA and CoyoteZeroB true while pressed", (s.p["CoyoteZeroA"], s.p["CoyoteZeroB"]) == (1, 1))
+s.p["CoyotePad/Zero"] = 0; s.frames(3)
+check("menu Zero channels: both false again", (s.p["CoyoteZeroA"], s.p["CoyoteZeroB"]) == (0, 0))
+check("initial: CoyoteZeroA/B are false", (Sim().p["CoyoteZeroA"], Sim().p["CoyoteZeroB"]) == (0, 0))
 
 # ---------------------------------------------------------------- 6c. complete vectors (VRChat quirk: a missing component becomes 0)
 s = Sim(); s.frames(3)

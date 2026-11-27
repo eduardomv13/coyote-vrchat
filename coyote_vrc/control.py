@@ -1,16 +1,21 @@
-"""Shared control state (GUI, OSC and AI write here; the BLE loop reads from here every 100 ms).
+"""Shared control state (GUI, OSC and AI write here; the BLE loop reads from here every 100 ms, or at once after a
+change: see `on_change`).
 
 Safety rules implemented in this module:
   * Each channel has its own intensity ceiling (`max_intensity_a` / `max_intensity_b`) for every source; the AI has its own
     ceiling (`ai_cap`) on top and only
     acts if `ai_enabled` is switched on in the GUI (it always starts off).
-  * Rise limit (`ramp_up_per_s`): intensity rises at most X units/s; lowering is immediate.
+  * Rise limit (`ramp_up_per_s`): intensity rises at most X units/s; lowering is immediate. (A step that was not used up
+    can be spent at once, up to a tenth of a second's worth, so the first step after a click goes out without waiting.)
   * LATCHED emergency stop: zeroes everything and ignores new commands until re-enabled from the GUI.
   * On (re)connect, intensities start at zero.
   * Optional watchdog: zeroes OSC-driven channels if VRChat goes silent.
   * A timed shock (the contact trigger) is only a temporary MINIMUM level, with its own level and its own end time for
     each channel: it never lowers what the window/VRChat/AI ask for, lasts at most 30 s, follows the ceiling and the rise
     limit, and the emergency stop cancels it.
+  * The DPS modes (see dps.py) only change what is SENT: the panel's values stay as they are. In "distance -> power" the
+    output is a percentage of the panel's value (nothing while no one is connected), so DPS never goes above the panel.
+  * "Zero channel" puts one channel at zero at once and cancels its shock.
 """
 from __future__ import annotations
 
@@ -19,13 +24,14 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass
-from typing import Optional
+from typing import Callable, Optional
 
-from . import patterns, protocol
+from . import dps, patterns, protocol
 from .settings import Settings
 
 
 SHOCK_MAX_SECONDS = 30
+RAMP_BURST_S = 0.1   # the rise limiter lets at most this much time's worth of unused rise go out in one step
 
 
 class ControlError(Exception):
@@ -73,7 +79,8 @@ def _names(chans) -> str:
 @dataclass
 class ChannelState:
     target: float = 0.0      # requested intensity (0..ceiling)
-    output: float = 0.0      # after the rise limiter
+    output: float = 0.0      # after the rise limiter (and the DPS mode / shock)
+    rise: float = 0.0        # how much the rise limiter still allows the output to go up
     freq_hz: float = 50.0
     width: float = 100.0     # pulse width 0..100 ("wave intensity")
     actual: Optional[int] = None  # last intensity reported by the device (B1)
@@ -119,8 +126,19 @@ class Controller:
         # Shock overlay: until `shock_until[i]`, channel i never goes below shock_level[i] (see start_shocks)
         self.shock_level: list[float] = [0.0, 0.0]
         self.shock_until: list[float] = [0.0, 0.0]
+        # DPS: the sensor readings and the chosen mode (not saved: it always starts off)
+        self.dps = dps.DpsTracker(settings, clock)
+        self.dps_mode = dps.MODE_OFF
+        self.dps_effective = [(None, None), (None, None)]   # per channel: (closeness, frequency) while DPS drives it
+        # Called after any change of what should be sent (the Bluetooth link wakes up and sends it at once)
+        self.on_change: Optional[Callable[[], None]] = None
         self._log: deque = deque(maxlen=400)
         self._log_n = 0
+
+    def changed(self) -> None:
+        cb = self.on_change
+        if cb is not None:
+            cb()
 
     # ------------------------------------------------------------------ log
     def log(self, msg: str) -> None:
@@ -161,6 +179,7 @@ class Controller:
                 raise ControlForbidden("EMERGENCY STOP active — re-enable it from the GUI")
             limits = {i: self.cap(source, i) for i in chans}
             per = {i: max(0.0, min(float(limits[i]), v)) for i in chans}
+            differs = any(self.ch[i].target != per[i] for i in chans)
             for i in chans:
                 self.ch[i].target = per[i]
                 self.last_source[i] = source
@@ -170,7 +189,9 @@ class Controller:
             out = {"channels": _names(chans), "applied": applied, "clamped": applied != v, "limit": min(limits.values())}
             if len(chans) > 1 and len(set(per.values())) > 1:
                 out["per_channel"] = {"AB"[i]: per[i] for i in chans}
-            return out
+        if differs:
+            self.changed()
+        return out
 
     def set_fraction(self, ch, fraction, source: str = "osc") -> dict:
         f = max(0.0, min(1.0, _number(fraction, "fraction")))
@@ -185,11 +206,14 @@ class Controller:
         with self._lock:
             self._guard_ai(source)
             applied = max(protocol.MIN_HZ, min(protocol.MAX_HZ, v))
+            differs = any(self.ch[i].freq_hz != applied for i in chans)
             for i in chans:
                 self.ch[i].freq_hz = applied
             if source == "ai":
                 self.ai_last_action = f"frequency {_names(chans)} = {applied:.0f} Hz"
-            return {"channels": _names(chans), "applied": applied, "clamped": applied != v}
+        if differs:
+            self.changed()
+        return {"channels": _names(chans), "applied": applied, "clamped": applied != v}
 
     def set_width(self, ch, width, source: str = "gui") -> dict:
         chans = channels_from(ch)
@@ -197,11 +221,14 @@ class Controller:
         with self._lock:
             self._guard_ai(source)
             applied = max(0.0, min(float(protocol.WIDTH_MAX), v))
+            differs = any(self.ch[i].width != applied for i in chans)
             for i in chans:
                 self.ch[i].width = applied
             if source == "ai":
                 self.ai_last_action = f"pulse width {_names(chans)} = {applied:.0f}"
-            return {"channels": _names(chans), "applied": applied, "clamped": applied != v}
+        if differs:
+            self.changed()
+        return {"channels": _names(chans), "applied": applied, "clamped": applied != v}
 
     def set_pattern(self, name=None, speed=None, channels=None, alternate=None, source: str = "gui") -> dict:
         with self._lock:
@@ -224,7 +251,9 @@ class Controller:
                 self.log(f"Pattern: {patterns.PATTERNS[name].label} ({source})")
                 if source == "ai":
                     self.ai_last_action = f"pattern {patterns.PATTERNS[name].label}"
-            return self._pattern_state()
+            state = self._pattern_state()
+        self.changed()
+        return state
 
     def _pattern_state(self) -> dict:
         p = patterns.PATTERNS[self.pattern]
@@ -289,7 +318,8 @@ class Controller:
                 result["AB"[i]] = {"applied": applied, "seconds": duration, "clamped": applied != v or duration != secs}
                 parts.append(f"{'AB'[i]} at {applied:.0f} for {duration:.0f} s")
             self.log(f"SHOCK ({source}): " + ", ".join(parts))
-            return result
+        self.changed()
+        return result
 
     def start_shock(self, ch, level, seconds, source: str = "osc") -> dict:
         """The same level and duration on one or both channels (see start_shocks)."""
@@ -306,7 +336,40 @@ class Controller:
             self._clear_shock_locked()
             if was:
                 self.log("Shock stopped" + (f": {reason}" if reason else ""))
-            return was
+        if was:
+            self.changed()
+        return was
+
+    def zero_channel(self, ch, source: str = "panel") -> dict:
+        """One channel (or both) to zero right now: the level asked for, the output and a running shock."""
+        chans = channels_from(ch)
+        with self._lock:
+            for i in chans:
+                c = self.ch[i]
+                c.target = 0.0
+                c.output = 0.0
+                c.rise = 0.0
+                self.shock_level[i] = 0.0
+                self.shock_until[i] = 0.0
+                self.last_source[i] = source
+            self.log(f"Channel {_names(chans)} zeroed ({source})")
+        self.changed()
+        return {"channels": _names(chans)}
+
+    # ------------------------------------------------------------------ DPS
+    def set_dps_mode(self, mode: str, source: str = "gui") -> str:
+        if mode not in dps.MODES:
+            raise ControlError(f"unknown DPS mode: {mode!r}. Options: {', '.join(dps.MODES)}")
+        if source != "gui":
+            raise ControlForbidden("the DPS mode can only be chosen in the window")
+        with self._lock:
+            if mode == self.dps_mode:
+                return mode
+            self.dps_mode = mode
+            self.dps_effective = [(None, None), (None, None)]
+            self.log(f"DPS mode: {dps.MODE_LABELS[mode]}")
+        self.changed()
+        return mode
 
     def emergency_stop(self, source: str = "gui") -> None:
         with self._lock:
@@ -315,7 +378,9 @@ class Controller:
             for c in self.ch:
                 c.target = 0.0
                 c.output = 0.0
+                c.rise = 0.0
             self.log(f"EMERGENCY STOP ({source}) — intensities zeroed and commands blocked")
+        self.changed()
 
     def resume(self, source: str = "gui") -> None:
         if source != "gui":
@@ -331,6 +396,7 @@ class Controller:
             for c in self.ch:
                 c.target = 0.0
                 c.output = 0.0
+                c.rise = 0.0
                 c.actual = None
             self.log("Intensities zeroed for safety on connect")
 
@@ -359,6 +425,8 @@ class Controller:
                             self.log(f"Channel {'AB'[i]} zeroed: AI disabled")
             if changed & {"max_intensity_a", "max_intensity_b", "ai_cap", "ai_enabled"}:
                 self.apply_limits()
+        if changed:
+            self.changed()
         return changed
 
     # ------------------------------------------------------------------ OSC
@@ -381,6 +449,9 @@ class Controller:
                 if self.last_source[i] == "osc" and c.target > 0:
                     c.target = 0.0
                     self.log(f"OSC watchdog: VRChat silent for more than {timeout}s — channel {'AB'[i]} zeroed")
+        silence = self.settings.dps_silence_timeout_s
+        if silence > 0 and self.last_osc is not None and now - self.last_osc > silence and self.dps.reset():
+            self.log(f"DPS: VRChat silent for more than {silence}s — treating every socket as not connected")
 
     def step(self, dt: float) -> Frame:
         """Called every 100 ms by the BLE loop: applies the ramp and produces the 4 slices of 25 ms per channel."""
@@ -391,16 +462,28 @@ class Controller:
             self._expire_shock(now)
             up = self.settings.ramp_up_per_s
             intens: list[int] = []
+            base_hz: list[float] = []
             for i, c in enumerate(self.ch):
                 cap = self.settings.channel_ceiling(i)
                 target = c.target
+                hz = c.freq_hz
+                if self.dps_mode != dps.MODE_OFF and (self.settings.dps_channel_b if i else self.settings.dps_channel_a):
+                    level = self.dps.channel_level(i, now)
+                    target, hz = dps.apply_mode(self.dps_mode, self.settings, level, target, hz)
+                    self.dps_effective[i] = (level, hz)
+                else:
+                    self.dps_effective[i] = (None, None)
+                base_hz.append(hz)
                 if self._channel_shocking(i, now) and not self.estopped:
                     target = max(target, min(self.shock_level[i], float(cap)))  # a minimum, never a reduction
+                c.rise = min(c.rise + up * dt, up * max(dt, RAMP_BURST_S))
                 if self.estopped:
                     c.target = 0.0
                     c.output = 0.0
                 elif up > 0 and target > c.output:
-                    c.output = min(target, c.output + up * dt)
+                    step = min(target - c.output, c.rise)
+                    c.output += step
+                    c.rise -= step
                 else:
                     c.output = target
                 c.output = min(c.output, float(cap))
@@ -418,9 +501,9 @@ class Controller:
                     if self.pattern != "const" and i in self.pattern_channels:
                         if self.pattern_alternate and i == 1:
                             t += half
-                        hz, w = patterns.sample(self.pattern, t, c.freq_hz, c.width, self._seed[i])
+                        hz, w = patterns.sample(self.pattern, t, base_hz[i], c.width, self._seed[i])
                     else:
-                        hz, w = c.freq_hz, c.width
+                        hz, w = base_hz[i], c.width
                     hz_l.append(hz)
                     w_l.append(w)
                 fb, wb = protocol.sanitize_slices(hz_l, w_l)
@@ -464,6 +547,16 @@ class Controller:
                     "B": self.osc_values[1],
                 },
                 "ai_last_action": self.ai_last_action,
+                "dps": {
+                    "mode": self.dps_mode,
+                    "channels": {
+                        "AB"[i]: {
+                            "closeness": None if self.dps_effective[i][0] is None else round(self.dps_effective[i][0], 3),
+                            "freq_hz": None if self.dps_effective[i][1] is None else round(self.dps_effective[i][1], 1),
+                        }
+                        for i in (0, 1)
+                    },
+                },
                 "shock": {
                     "active": shock_on,
                     "remaining_s": round(max(remaining), 1),
