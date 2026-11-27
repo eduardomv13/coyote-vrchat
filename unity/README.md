@@ -7,16 +7,15 @@ DPS penetration modes. You grab the gold grips (PhysBones) and drag them sideway
 touching them with a fingertip (contacts), the numbers show on the plate, and the values
 reach the [coyote-vrchat PC program](../README.md) through VRChat OSC.
 
-![The panel, rendered in the Unity editor](images/panel.png)
+![The ready-made panel in an avatar's hand, seen by the wearer](images/prefab.png)
 
-*A render from the Unity editor with the numbers and grips placed by
-hand to illustrate the layout (A: level 50 with its grip pulled to +14, so the plate shows 64; B: level 120 with its grip
-at +30, so it shows 150). It is not a VRChat screenshot: outside the game the animator does not run, so the plate shows
-zeros until you play.*
+*The ready-made prefab on the VRChat SDK's sample Robot Avatar, from the wearer's point of view: a render from the Unity
+editor, with the arm posed and the numbers placed by hand. It is not a VRChat screenshot.*
 
-You install it with one menu click on the avatar you select (**Tools > Coyote Panel > Install on selected avatar**).
-It is installed with [Modular Avatar](https://modular-avatar.nadena.dev/), adds one child object to your avatar and
-changes nothing else on it.
+**The easy way:** a **ready-made prefab** that you drag onto your avatar (it jumps into the hand, sized to the avatar) and
+then move wherever you like with Unity's normal tools: see the [Quick start](#quick-start-ready-made-prefab). You can also
+[have an AI assistant install it](#let-an-ai-assistant-install-it). It uses
+[Modular Avatar](https://modular-avatar.nadena.dev/), adds one child object to your avatar and changes nothing else on it.
 
 > **This is hobby software, provided as is, with no warranty. It can make a real device deliver real stimulation to
 > whoever wears it. Read [Safety](#safety-read-this-first) before you upload an avatar that has this panel.**
@@ -47,7 +46,7 @@ On top of that, this panel adds risks of its own:
   power, so to go up by 30 you touch three times. The fingers of both of the wearer's hands count, and so do other
   players'. The fingertip has to be practically on the button (about 6 mm from the plate, see
   [how the touch buttons work](#how-the-touch-buttons-work)). If the hand that holds the panel sets a button off by
-  accident, turn on *Ignore the holding hand* in the options window and rebuild.
+  accident, use a [custom build](#custom-build-optional) with *Ignore the holding hand* turned on.
 - **The panel's numbers are fractions of the program's ceiling, not device units.** The panel sends `CoyoteA` =
   value ÷ 200. The PC program turns that into a fraction of **its own intensity ceiling** (200 by default). Panel value
   200 always means "the ceiling", panel value 100 means "half of it". If you lower the ceiling in the program to 80,
@@ -68,6 +67,12 @@ On top of that, this panel adds risks of its own:
 
 ## What you get
 
+![The panel, rendered in the Unity editor](images/panel.png)
+
+*A render from the Unity editor with the numbers and grips placed by hand to illustrate the layout (A: level 50 with its
+grip pulled to +14, so the plate shows 64; B: level 120 with its grip at +30, so it shows 150). Outside the game the
+animator does not run, so the plate shows zeros until you play.*
+
 | Control | What it does |
 |---|---|
 | **A** / **B** gold grips | A **boost**: grab and drag **sideways** along the bar and the value rises by up to **+30** above what it was when you grabbed it (0 at the left end of the bar, +30 at the right end, in steps of 2; never above 200). **Let go and the value goes back to what it was** while the grip springs back. Pulling forward, backward, up or down, or to the left of the rest position, does not raise it (see [how the sliders work](#how-the-sliders-work)). Grabbing without pulling does not change it. A grip can also be *posed* (grab, then pull the trigger/click) to lock it where it is; a posed grip keeps its boost until the pose is released. |
@@ -80,7 +85,8 @@ On top of that, this panel adds risks of its own:
 | Menu **Coyote > Zero channels** | Sets A and B to 0 on the panel and in the PC program. A grip that is being held at that moment adds nothing more until it is let go. |
 | Menu **Coyote > STOP** | Sets `CoyoteStop`: the program's latched emergency stop (only the program window can re-enable it), and also zeroes the panel (a grip that is being held adds nothing more until it is let go). |
 
-The panel is 50 cm × 34 cm at Scale 1, and it is **off by default**: the "Show panel" toggle turns it on.
+At size 1 the panel is 50 cm × 34 cm (the ready-made prefab sizes itself to the avatar's forearm), and in the game it is
+**off by default**: the "Show panel" toggle turns it on.
 
 ## Requirements
 
@@ -91,63 +97,90 @@ The panel is 50 cm × 34 cm at Scale 1, and it is **off by default**: the "Show 
 - An avatar with a **Humanoid** rig, including the lower arm and the hand of the side you choose. Finger bones are
   recommended: they are used to work out which way the palm faces.
 - The **[coyote-vrchat](../README.md) PC program**, a DG-LAB Coyote 3.0 and OSC enabled in VRChat.
-- Optional: lilToon. If the project has it, the panel's black body and gold reliefs use it; otherwise they use Unity's
-  built-in Standard shader.
+- Optional: lilToon. A [custom build](#custom-build-optional) uses it for the black body and the gold reliefs if the
+  project has it. The ready-made prefab only uses Unity's built-in shaders.
 
-The versions above are the ones it was developed and tested with (Unity 2022.3.22f1, SDK 3.10.2, Modular Avatar 1.16.2).
-Older or newer ones might work; nobody has checked.
+The versions above are the ones it was developed and tested with (Unity 2022.3.22f1, SDK 3.10.2 and 3.10.6, Modular Avatar
+1.16.2). Older or newer ones might work; nobody has checked.
 
-## Install
+## Quick start (ready-made prefab)
 
-The package is in [`unity/io.github.eduardomv13.coyote-panel`](io.github.eduardomv13.coyote-panel). It is a standard
-Unity package (it ships `.meta` files and an `.asmdef`), and it asks for the SDK and Modular Avatar in its `package.json`.
-
-**Simplest: copy the folder.** Download this repository (**Code > Download ZIP**) or clone it, and copy
-`unity/io.github.eduardomv13.coyote-panel` into the **`Packages`** folder of your avatar project (next to
-`manifest.json`, `vpm-manifest.json`). Go back to Unity and let it compile. A **Tools > Coyote Panel** menu appears.
-This is the way that has been tested, with the folder linked into `Packages/` (Unity reports it as an *embedded* package).
-
-Two other ways *should* work, but **have not been tested**:
-
-- *Unity Package Manager > + > Add package from git URL*:
-  `https://github.com/eduardomv13/coyote-vrchat.git?path=/unity/io.github.eduardomv13.coyote-panel`
-  (the package never writes inside its own folder, so a read-only install should be fine).
-- *VRChat Creator Companion > Settings > Packages > User Packages > Add* and pick this repository's `unity` folder, then
-  add "DG-LAB Coyote Panel for VRChat Avatars" to your project from its *Manage Project* page.
-
-There is deliberately no `.unitypackage` and no VPM listing: a plain package folder is the least to maintain, it can
-be read and diffed in git, and a `.unitypackage` would have to be rebuilt on every change. A VPM listing (so that the
-Creator Companion could install it with a click) can be added later.
-
-## Use it
-
-1. In the Unity scene, **select your avatar** (the object with the *VRC Avatar Descriptor*; selecting any child also
-   works).
-2. **Tools > Coyote Panel > Install on selected avatar.** The console says what it did. A `Coyote Panel` child object
-   appears on the avatar.
-3. Check where the panel sits. Open **Tools > Coyote Panel > Options window...**, press *Show the panel in the Scene
-   view*, and adjust (see [Where the panel is held](#where-the-panel-is-held)). Press *Rebuild panel on this avatar*
-   after changing an option. **Switch the preview off again before you upload** (the window warns you): in the game
-   the panel has to start hidden.
-4. Upload or *Build & Test* the avatar as usual. Nothing else needs to be set up.
-5. On the PC: start the [program](../README.md), connect the Coyote, and in VRChat turn on **Options > OSC > Enabled**.
+1. **Get the package.** Download this repository (**Code > Download ZIP**) or clone it, and copy the folder
+   [`unity/io.github.eduardomv13.coyote-panel`](io.github.eduardomv13.coyote-panel) into the **`Packages`** folder of
+   your avatar project (next to `manifest.json` and `vpm-manifest.json`). The project needs the Avatars SDK and Modular
+   Avatar (VRChat Creator Companion or ALCOM). Go back to Unity and let it compile: a **Tools > Coyote Panel** menu
+   appears.
+2. **Add the panel.** In the Hierarchy, right-click your avatar > **Coyote Panel > Add panel to this avatar**. Or drag
+   **Coyote Panel** from the Project window (*Packages > DG-LAB Coyote Panel for VRChat Avatars > Prefab*) onto your
+   avatar. Either way it jumps into your **left hand**, sized to your avatar's forearm, with the plate facing out of your
+   palm (Ctrl+Z undoes the automatic move).
+3. **Move it wherever you like.** Click the **`Coyote Panel`** object and use Unity's **Move (W)**, **Rotate (E)** and
+   **Scale (R)** tools. Where you leave it is where it will be in the game, attached to that hand. Move only the
+   `Coyote Panel` object, not the parts inside it, and keep the avatar in its normal pose (T-pose) while you do. Hiding it
+   in the Scene view (or even switching `Container/Content` off) does not change anything in the game.
+   - **Right hand:** *Tools > Coyote Panel > Options window...*, set *Hand* to *Right*, press *Move the panel to the hand*.
+   - **Wide sleeve in the way:** pull it a bit away from the palm, or raise *Out of palm* in the options window and press
+     *Move the panel to the hand*.
+4. **Upload** the avatar as usual (*Build & Publish* or *Build & Test*). Nothing else needs to be set up. The panel starts
+   hidden: in the game open the radial menu > **Coyote > Show panel**.
+5. **On the PC:** start the [program](../README.md), connect the Coyote, and in VRChat turn on **Options > OSC > Enabled**.
    After the first upload of an avatar with new parameters, use **Options > OSC > Reset Config** and select the avatar
-   again, as explained in [docs/AVATAR_SETUP.md](../docs/AVATAR_SETUP.md#3-turn-on-osc-in-vrchat).
-6. In the game: radial menu > **Coyote > Show panel**. Start with the program's ceiling low and the electrodes **off your
-   body** (or the program's `--simulate` mode), move a slider a little, and check that the program follows.
+   again, as explained in [docs/AVATAR_SETUP.md](../docs/AVATAR_SETUP.md#3-turn-on-osc-in-vrchat). Start with the
+   program's ceiling low and the electrodes **off your body** (or the program's `--simulate` mode), touch a **+** button,
+   and check that the program follows.
 
-Running the install again **replaces** the panel (it deletes the old `Coyote Panel` child and rebuilds). **Tools > Coyote
-Panel > Remove from selected avatar** takes it off and keeps the generated assets (the options window can delete them too).
-The scene changes of an install are registered with Unity's Undo; the generated assets are not.
+**Tools > Coyote Panel > Check selected avatar** (also in the right-click menu) reports anything wrong with the panel.
+**Remove from selected avatar** takes it off. Keep only one panel per avatar. When you update the package, panels already
+on your avatars update with it and stay where you put them.
 
-What the install adds to your avatar, all inside the `Coyote Panel` child object:
+Two other ways to get the package *should* work, but **have not been tested**: *Unity Package Manager > + > Add package
+from git URL* with `https://github.com/eduardomv13/coyote-vrchat.git?path=/unity/io.github.eduardomv13.coyote-panel`
+(the package never writes inside its own folder during normal use), or *VRChat Creator Companion > Settings > Packages >
+User Packages > Add* with this repository's `unity` folder. There is deliberately no `.unitypackage` and no VPM listing
+yet: a plain package folder is the least to maintain. Copying the folder is the tested way (the author's copy is linked
+into `Packages/`, which Unity reports as an *embedded* package).
+
+## Let an AI assistant install it
+
+If you use an AI coding assistant that can work in your Unity project (for example one connected to the editor through MCP
+for Unity), send it this:
+
+```
+Add the DG-LAB Coyote panel to my VRChat avatar. Follow the instructions in
+https://github.com/eduardomv13/coyote-vrchat/blob/main/unity/io.github.eduardomv13.coyote-panel/AI_INSTALL.md
+```
+
+[AI_INSTALL.md](io.github.eduardomv13.coyote-panel/AI_INSTALL.md) (also inside the package) tells it how to check the
+project, add the panel, look at it from your side, adjust it and verify it, and what it must not do: upload your avatar,
+or touch anything else on it.
+
+## Custom build (optional)
+
+Instead of the prefab, the package can **build** a panel into your `Assets` folder, with your own touch-button settings:
+
+1. Select your avatar (the object with the *VRC Avatar Descriptor*; selecting any child also works).
+2. **Tools > Coyote Panel > Install on selected avatar** (or *Build a custom panel* in the options window). A
+   `Coyote Panel` child object appears on the avatar.
+3. Check where it sits: in the **Options window...** press *Show the panel in the Scene view*, and adjust (see
+   [Where the panel is held](#where-the-panel-is-held)). Press *Rebuild the custom panel* after changing an option.
+   **Switch the preview off again before you upload** (the window warns you): a custom panel must start switched off.
+4. Upload and set up the PC as in the quick start.
+
+Building again **replaces** the panel (custom or prefab: it deletes the old one and rebuilds). *Remove from selected
+avatar* keeps the generated assets; the options window can delete them too. The scene changes are registered with Unity's
+Undo; the generated assets are not.
+
+## What a panel adds to your avatar
+
+All inside one `Coyote Panel` child object:
 
 - Modular Avatar *Merge Animator* (the 17-layer FX controller), *Parameters*, *Menu Installer* + menu items, *Object
   Toggle* and *Bone Proxy* components;
 - a `VRCParentConstraint` that follows the hand (and "Freeze To World" for the lock);
-- the panel itself: 2 PhysBones (the slider grips), 16 contact receivers (two per touch button), 14 renderers, 6 materials;
-- generated assets in `Assets/CoyotePanel/Generated/<avatar name>/` (meshes, materials and the controller; **one folder per
-  avatar**, so several avatars in one project do not overwrite each other).
+- the panel itself: 2 PhysBones (the slider grips), 16 contact receivers (two per touch button), 14 renderers with 5
+  different materials (16 material slots);
+- the prefab's meshes, materials and controller come with the package; a custom build writes its own to
+  `Assets/CoyotePanel/Generated/<avatar name>/` (**one folder per avatar**).
 
 If your avatar's root menu is already full (VRChat allows 8 controls), move the `Coyote` submenu with the *Install
 Target* field of the Menu Installer on the `Coyote Panel/Coyote` object, or with your usual menu tool.
@@ -173,13 +206,23 @@ detected.
 ## Where the panel is held
 
 The panel is attached to the hand bone and sits a little past it, on the palm side, so that you look at it with your
-palm facing you. Three things decide where it ends up:
+palm facing you.
 
-1. **Which way the palm faces and the fingers point.** *Hand direction = Auto* (the default) works this out from the
-   skeleton: the forearm direction, and the index and little finger bones (little finger → index finger = toward the
-   thumb, which is the panel's "up"). If the rig has no finger bones it assumes a T-pose with palms down and tells you
-   in the console. If Auto gets it wrong on your rig, *Hand-bone axes* lets you say which local axis of the hand bone
-   points out of the palm and which toward the fingers.
+- **Ready-made prefab:** its Modular Avatar *Bone Proxy* ("as child; keep position and rotation") sits on the
+  `Coyote Panel` object, so **wherever you put it in the editor is where it stays**, relative to the hand. Adding it moves
+  it to the hand automatically, with the defaults below and the distances and size multiplied by the avatar's forearm
+  length compared with the avatar they were tuned on (18.4 cm = size 1). *Move the panel to the hand* in the options window
+  does the same with your own settings. To attach it to another bone, change the *Target* of the Bone Proxy.
+- **Custom build:** the options are applied when it is built (distances and size follow the avatar's scale, not its
+  forearm).
+
+The settings:
+
+1. **Which way the palm faces and the fingers point.** *Hand direction = Auto* (the default, and what adding the prefab
+   uses) works this out from the skeleton: the forearm direction, and the index and little finger bones (little finger →
+   index finger = toward the thumb, which is the panel's "up"). If the rig has no finger bones it assumes a T-pose with
+   palms down and tells you in the console. If Auto gets it wrong on your rig, *Hand-bone axes* lets you say which local
+   axis of the hand bone points out of the palm and which toward the fingers.
 2. **The two distances**: *Toward fingers* (default 0.24 m) and *Out of palm* (default 0.08 m), measured from the hand
    bone to the center of the panel.
 3. **Roll**, **Scale**, **Hand** (left/right) and **Flip facing** (plate on the back of the hand).
@@ -195,7 +238,8 @@ the geometry that avatar's hand bone happens to have; other rigs use other axes)
 ## How it talks to the PC program
 
 The panel works through six avatar parameters, which are the contract with the PC program. If you rename them in the
-program's OSC panel, rename them in the `Names` class of `Editor/PanelLayout.cs` too and rebuild the panel:
+program's OSC panel, rename them in the `Names` class of `Editor/PanelLayout.cs` too and use a custom build (or rebuild
+the prefab with `CoyotePanelPrefabBuilder.Rebuild()`):
 
 | Parameter | Type | Written by the panel as | In the program |
 |---|---|---|---|
@@ -251,11 +295,21 @@ transition with **no condition and no exit time** is stripped by the avatar buil
 and duration 0 to loop).
 
 Performance cost, as built: 2 PhysBone components (4 bone transforms), 16 local-only contact receivers (they do not
-count toward the avatar's contact rank; the DPS sensors add 3 per socket, also local only), 14 renderers with 6
-materials, about 5.5 MB of texture memory (two uncompressed textures, no mipmaps, so the thin digits stay sharp), and the
-controller's 17 layers.
+count toward the avatar's contact rank; the DPS sensors add 3 per socket, also local only), 14 renderers with 5
+materials (16 material slots), about 5.5 MB of texture memory (two uncompressed textures, no mipmaps, so the thin digits
+stay sharp), and the controller's 17 layers.
 
 ## What has been tested
+
+**Ready-made prefab (unreleased), checked on 2026-11-27 in the Unity editor, SDK 3.10.6 and Modular Avatar 1.16.2:**
+added to the SDK's sample Robot Avatar at 0.5×, 1× and 2× size and to a copy of the author's avatar, it lands on the left
+hand with the plate facing straight out of the palm and the title upright, and on the author's avatar at the hand-tuned
+distance (24 cm toward the fingers, 8 cm out). Dropping it onto an avatar in the Hierarchy (onto the root, onto a child
+object, or into the scene first) places it the same way; a duplicated copy stays put. The Modular Avatar build moves it
+under the hand without changing its pose, keeps it hidden until *Show panel* (also when it was switched off in the
+editor), and resolves all 223 animation bindings; 26 bits of synced memory. Its controller is identical to the example
+export the simulator checks. The code blocks of [AI_INSTALL.md](io.github.eduardomv13.coyote-panel/AI_INSTALL.md) were
+run as written. **Not tried in VRChat yet.**
 
 **Tested by the author, in VRChat (PC, the author's own avatar, 2026-10-16):** the panel shown in the hand;
 grabbing a grip and dragging it changes the value; that value reaches the PC program through OSC (the
@@ -334,9 +388,11 @@ order:
 - In the game, separately: **Lock in world** and posing a grip.
 - **Quest/Android.** The panel uses PhysBones, a constraint and built-in unlit shaders that were never checked for Quest.
   Upload PC only, or remove the panel from the Quest variant.
-- Other **Unity, SDK or Modular Avatar versions**, the two other install methods above, and the Standard-shader fallback
-  (when lilToon is not in the project).
-- Whether the hand placement suits other avatars: the numbers were tuned on one. Check them in the Scene view.
+- Other **Unity, SDK or Modular Avatar versions**, the two other ways to get the package, and a custom build's
+  Standard-shader fallback (when lilToon is not in the project).
+- Whether the automatic placement suits your avatar: the numbers were tuned on one, and the automatic placement was only
+  looked at on that one and on the SDK's sample robot. Check it in the Scene view and move it if needed.
+- How the prefab's gold looks in VRChat worlds (it uses Unity's Standard shader, mostly glowing with its own color).
 
 ## How the sliders work
 
@@ -398,8 +454,9 @@ the author's avatar has).
 
 - The right numbers depend on the avatar: the sensor looks at the finger *collider*, not at the skin. If your avatar's
   finger colliders are thick, buttons fire from a little too far: lower the radius, or set a negative height to push the
-  sensor behind the plate surface. If you have to push the finger far into the plate, raise them. Both are in the
-  options window (*Touch buttons*); rebuild the panel after changing them.
+  sensor behind the plate surface. If you have to push the finger far into the plate, raise them. Both are options of a
+  [custom build](#custom-build-optional) (*Touch radius*, *Touch height*; rebuild after changing them). On the ready-made
+  prefab, you can change the *Radius* of the receivers under `Container/Content` instead.
 - The receivers are **local only**: they cost nothing in the avatar's performance rank, and it also means that only the
   wearer sees a button sink when it is pressed (everybody sees the number change, because that value is synced).
 - A press lasts at least 0.1 s, so contact flicker at the edge of the sphere does not add extra steps.
@@ -410,10 +467,13 @@ the author's avatar has).
 |---|---|
 | *Tools > Coyote Panel* is missing | The package did not compile: look for red errors in the console. Check you have the SDK and Modular Avatar at the versions above. |
 | "needs a Humanoid rig" / "no hand bone" | Set the avatar's rig to Humanoid and map the hand and lower-arm bones. |
-| The panel is in the wrong place or upside down | Use the options window: Hand, distances, Roll, Flip facing, or *Hand-bone axes*. Rebuild, and check in the Scene view. |
-| A touch button does nothing | The finger needs a contact sender with the tag `Finger`. VRChat adds them to humanoid avatars unless the avatar defines its own, so check that your avatar and the other player's are humanoid. If you have to push the finger far into the plate, raise *Touch radius* / *Touch height* in the options window and rebuild. Other players' fingers are also subject to VRChat's own safety/interaction settings (theirs and yours) |
-| A touch button fires from too far away, or by itself | Lower *Touch radius* / *Touch height* in the options window and rebuild (a finger registers within about radius + height of the plate; the defaults, 5 mm + 1 mm, suit finger colliders of 6 to 7 mm). If it is the hand that holds the panel that sets it off, turn on *Ignore the holding hand*. Props or other avatars' hands near the panel can also trigger it; move the panel (*Out of palm* / *Toward fingers*) |
-| The panel is always visible in the game | You left the preview on. Turn off `Coyote Panel/Container/Content` (the options window has a button) and upload again. |
+| The panel is in the wrong place or upside down | Ready-made panel: move or rotate the `Coyote Panel` object (W / E), or set the options window and press *Move the panel to the hand*. Custom build: change the options (Hand, distances, Roll, Flip facing, or *Hand-bone axes*), rebuild, and check in the Scene view. |
+| The dragged-in panel did not jump to the hand | Right-click it > **Coyote Panel > Move panel to the hand**. The avatar needs a Humanoid rig; the panel must be inside the avatar. |
+| In the game the panel is not where it was in Unity | Keep the Bone Proxy on *keep position and rotation*, move only the `Coyote Panel` object (not the parts inside it), and place it with the avatar in its normal rest pose. |
+| Something is off and you do not know what | **Tools > Coyote Panel > Check selected avatar** lists the problems it can detect. |
+| A touch button does nothing | The finger needs a contact sender with the tag `Finger`. VRChat adds them to humanoid avatars unless the avatar defines its own, so check that your avatar and the other player's are humanoid. If you have to push the finger far into the plate, make the sensors bigger (see [how the touch buttons work](#how-the-touch-buttons-work)). Other players' fingers are also subject to VRChat's own safety/interaction settings (theirs and yours) |
+| A touch button fires from too far away, or by itself | Make the sensors smaller (see [how the touch buttons work](#how-the-touch-buttons-work); a finger registers within about radius + height of the plate, and the defaults, 5 mm + 1 mm, suit finger colliders of 6 to 7 mm). If it is the hand that holds the panel that sets it off, use a custom build with *Ignore the holding hand*. Props or other avatars' hands near the panel can also trigger it; move the panel |
+| A custom-built panel is always visible in the game | You left the preview on. Turn off `Coyote Panel/Container/Content` (the options window has a button) and upload again. |
 | In the game the panel moves but nothing reaches the program | OSC enabled? **Options > OSC > Reset Config**, then select the avatar again. Is the program running and showing "OSC: receiving"? See [docs/AVATAR_SETUP.md](../docs/AVATAR_SETUP.md). |
 | `CoyoteA`/`CoyoteB` jump back to 0 or flicker | Something else also writes them (for example a radial puppet). Remove it: the panel owns those two parameters. |
 | The slider only adds 30 and then goes back | That is how 0.3.0 works on purpose: the slider is a boost of up to +30 on top of the level set with the −/+ buttons, and letting go gives the old level back. |
@@ -424,9 +484,13 @@ the author's avatar has).
 
 ## For developers
 
-- Code: [`Editor/`](io.github.eduardomv13.coyote-panel/Editor). `CoyotePanelInstaller` is the public entry point
-  (`Install(GameObject avatar, CoyotePanelOptions options)`); `HandFrame` finds the hand directions; `PanelAssets` builds
-  the meshes and materials; `PanelController` builds the animator controller; `PanelLayout` holds every number.
+- Code: [`Editor/`](io.github.eduardomv13.coyote-panel/Editor). Public entry points: `CoyotePanelPrefab`
+  (`AddToAvatar`, `PlaceAtHand`, `Check`) for the ready-made panel and `CoyotePanelInstaller.Install(avatar, options)` for a
+  custom build. `HandFrame` finds the hand directions; `PanelAssets` builds the meshes and materials; `PanelController`
+  builds the animator controller; `PanelLayout` holds every number.
+- The shipped prefab (`Prefab/`) is generated from the same code: after changing anything the panel is made of, run
+  `CoyotePanel.Editor.CoyotePanelPrefabBuilder.Rebuild()` in Unity with the package in a writable folder (files keep their
+  GUIDs, so avatars that use it keep working). The tests fail if the shipped controller and the example export disagree.
 - **Tools > Coyote Panel > Developer > Export FX controller JSON...** dumps the controller of the selected avatar's panel;
   `python Tools~/simulate_controller.py ctrl.json` replays it.
 - The plate and digit textures are drawn by [`Tools~/make_textures.py`](io.github.eduardomv13.coyote-panel/Tools~/make_textures.py)

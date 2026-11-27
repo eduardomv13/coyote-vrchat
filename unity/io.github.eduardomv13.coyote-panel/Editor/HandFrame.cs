@@ -66,16 +66,22 @@ namespace CoyotePanel.Editor
             return f;
         }
 
-        /// <summary>World pose of the panel's "Content" object for these options.</summary>
-        public void Place(Transform content, CoyotePanelOptions o, float avatarUnit)
+        /// <summary>World pose of the panel's center for these options; <paramref name="unit"/> multiplies the two distances.</summary>
+        public void Pose(CoyotePanelOptions o, float unit, out Vector3 position, out Quaternion rotation)
         {
             Vector3 palmDir = o.flipFacing ? -palm : palm;
             Vector3 upDir = o.flipFacing ? -up : up;
-            float unit = o.scale * avatarUnit;
-            Vector3 pos = hand.position + (along * o.alongMeters + palmDir * o.outMeters) * unit;
+            position = hand.position + (along * o.alongMeters + palmDir * o.outMeters) * unit;
             // The viewer looks along the panel's +Z, so +Z points INTO the palm and the plate faces out of it.
-            Quaternion rot = Quaternion.LookRotation(-palmDir, upDir);
-            rot = Quaternion.AngleAxis(o.rollDegrees, -palmDir) * rot;
+            rotation = Quaternion.AngleAxis(o.rollDegrees, -palmDir) * Quaternion.LookRotation(-palmDir, upDir);
+        }
+
+        /// <summary>Puts the custom-built panel's "Content" object where these options say.</summary>
+        public void Place(Transform content, CoyotePanelOptions o, float avatarUnit)
+        {
+            Vector3 pos;
+            Quaternion rot;
+            Pose(o, o.scale * avatarUnit, out pos, out rot);
             content.SetPositionAndRotation(pos, rot);
             content.localScale = Vector3.one * o.scale;
         }

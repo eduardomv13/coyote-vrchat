@@ -2,9 +2,16 @@
 
 ## Unreleased
 
-**Checked in Unity (VRCFury 1.1525.0 with SPS3, VRChat SDK 3.10.6: installed on an avatar, test copy built and
-inspected) and with the offline simulator; not tried in VRChat yet.**
+**Checked in Unity (VRCFury 1.1525.0 with SPS3, VRChat SDK 3.10.6, Modular Avatar 1.16.2: installed on an avatar, test
+copies built and inspected) and with the offline simulator; not tried in VRChat yet.**
 
+- **A ready-made prefab** (`Prefab/Coyote Panel`): drag it onto an avatar, or right-click the avatar > *Coyote Panel > Add
+  panel to this avatar*. It jumps into the hand, sized to the avatar's forearm, and stays wherever you then move it
+  (Modular Avatar Bone Proxy on its root). Hidden in the game until *Show panel*, whatever its state in the editor. Uses
+  only Unity's built-in shaders.
+- Menus *Add ready-made panel*, *Move panel to the hand* and *Check selected avatar*; the options window handles both
+  kinds of panel. The generator ("Install on selected avatar") is now the *custom build*.
+- **[AI_INSTALL.md](AI_INSTALL.md)**: instructions for an AI assistant to add, look at, adjust and verify the panel.
 - **The letters A and B are buttons** (raised in gold, with **ZERO** under them): touch one and that channel goes to 0 at
   once (panel, and `CoyoteZeroA` / `CoyoteZeroB` for the PC program, which also zeroes a level set in its window). A grip
   held at that moment adds nothing until it is let go. *Zero channels* in the menu now raises both parameters too.

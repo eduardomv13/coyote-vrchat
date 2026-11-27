@@ -21,8 +21,18 @@ namespace CoyotePanel.Editor
             var o = CoyotePanelOptions.Load();
             var problem = CoyotePanelInstaller.Validate(avatar, o);
             if (problem != null) { EditorUtility.DisplayDialog("Coyote Panel", problem, "OK"); return; }
+            if (!ConfirmReplacingPrefab(avatar)) return;
             try { Debug.Log("[CoyotePanel] " + CoyotePanelInstaller.Install(avatar, o)); }
             catch (System.Exception e) { Debug.LogError(e); }
+        }
+
+        // a custom build replaces the ready-made panel, and with it the place the user moved it to
+        static bool ConfirmReplacingPrefab(GameObject avatar)
+        {
+            var panel = CoyotePanelInstaller.FindPanel(avatar);
+            if (panel == null || !CoyotePanelPrefab.IsPrefabPanel(panel.gameObject)) return true;
+            return EditorUtility.DisplayDialog("Coyote Panel", "This replaces the ready-made panel (and where you moved it) with a "
+                + "custom-built one.", "Replace", "Cancel");
         }
 
         [MenuItem(MenuRoot + "Install on selected avatar", true)]
@@ -64,6 +74,14 @@ namespace CoyotePanel.Editor
             Repaint();
         }
 
+        // after a button changed the avatar's panel: draw the window again from the start instead of finishing this pass
+        void Restart()
+        {
+            options.Save();
+            Repaint();
+            GUIUtility.ExitGUI();
+        }
+
         void OnGUI()
         {
             scroll = EditorGUILayout.BeginScrollView(scroll);
@@ -79,31 +97,44 @@ namespace CoyotePanel.Editor
             EditorGUILayout.Space(6);
             avatar = (GameObject)EditorGUILayout.ObjectField("Avatar", avatar, typeof(GameObject), true);
             var panel = CoyotePanelInstaller.FindPanel(avatar);
-            EditorGUILayout.LabelField("Status", avatar == null ? "select an avatar in the Hierarchy" : (panel != null ? "panel installed" : "no panel yet"));
+            bool isPrefab = panel != null && CoyotePanelPrefab.IsPrefabPanel(panel.gameObject);
+            EditorGUILayout.LabelField("Status", avatar == null ? "select an avatar in the Hierarchy"
+                : (panel == null ? "no panel yet" : (isPrefab ? "ready-made panel" : "custom-built panel")));
+            string problem = CoyotePanelInstaller.Validate(avatar, options);
 
             EditorGUILayout.Space(8);
-            EditorGUILayout.LabelField("Where the panel is held", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("Ready-made panel", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
-                "The defaults were tuned by eye on ONE small avatar with a wide sleeve. Expect to adjust them: install, then check the " +
-                "placement (see 'Preview' below) and change these numbers.", MessageType.Info);
+                "Add it here (or drag Prefab/Coyote Panel onto your avatar). Then move, rotate or scale it with Unity's tools " +
+                "(W / E / R): it stays where you put it, attached to the hand.", MessageType.Info);
+            using (new EditorGUI.DisabledScope(problem != null || (panel != null && !isPrefab)))
+            {
+                if (GUILayout.Button(panel == null ? "Add the ready-made panel to this avatar" : "Move the panel to the hand (settings below)", GUILayout.Height(28)))
+                {
+                    try
+                    {
+                        if (panel == null) CoyotePanelPrefab.AddToAvatar(avatar, options);
+                        else lastMessage = CoyotePanelPrefab.PlaceAtHand(panel.gameObject, options);
+                        if (panel == null) lastMessage = "added: move, rotate or scale it as you like";
+                        lastType = MessageType.Info;
+                    }
+                    catch (System.Exception e) { lastMessage = e.Message; lastType = MessageType.Error; Debug.LogError(e); }
+                    Restart();
+                }
+            }
+            if (problem != null) EditorGUILayout.HelpBox(problem, MessageType.None);
+
+            EditorGUILayout.Space(8);
+            EditorGUILayout.LabelField("Where the panel goes", EditorStyles.boldLabel);
+            EditorGUILayout.HelpBox(
+                "Used by 'Move the panel to the hand' and by a custom build. The ready-made panel is also sized to the avatar's " +
+                "forearm (Scale multiplies that). The defaults were tuned by eye on one small avatar with a wide sleeve.", MessageType.Info);
             options.hand = (PanelHand)EditorGUILayout.EnumPopup("Hand", options.hand);
             options.alongMeters = EditorGUILayout.Slider(new GUIContent("Toward fingers (m)", "Distance from the hand bone to the panel center, along the fingers."), options.alongMeters, -0.5f, 0.8f);
             options.outMeters = EditorGUILayout.Slider(new GUIContent("Out of palm (m)", "Distance from the hand bone to the panel center, out of the palm. Wide sleeves need more."), options.outMeters, -0.3f, 0.5f);
             options.rollDegrees = EditorGUILayout.Slider(new GUIContent("Roll (deg)", "Rotates the panel about its own viewing axis."), options.rollDegrees, -180f, 180f);
             options.scale = EditorGUILayout.Slider(new GUIContent("Scale", "Size of the whole panel; the two distances above scale with it."), options.scale, 0.25f, 4f);
             options.flipFacing = EditorGUILayout.Toggle(new GUIContent("Flip facing", "Put the plate on the back of the hand instead of the palm side."), options.flipFacing);
-
-            EditorGUILayout.Space(8);
-            EditorGUILayout.LabelField("Touch buttons", EditorStyles.boldLabel);
-            EditorGUILayout.HelpBox(
-                "A fingertip presses a button when it gets within about (radius + height) of the plate surface. If the buttons fire " +
-                "from too far away, lower these; if you have to push the finger far into the plate, raise them. " +
-                "Rebuild the panel after changing them.", MessageType.Info);
-            options.touchRadius = EditorGUILayout.Slider(new GUIContent("Touch radius (m)", "Radius of the sensor sphere of each button."), options.touchRadius, 0.002f, 0.03f);
-            options.touchHeight = EditorGUILayout.Slider(new GUIContent("Touch height (m)", "How far in front of the plate the sensor sphere sits (negative = behind the surface)."), options.touchHeight, -0.01f, 0.03f);
-            options.excludeHoldingHand = EditorGUILayout.Toggle(new GUIContent("Ignore the holding hand", "Off: the fingers of both of your hands press the buttons. On: the hand that holds the panel is left out, in case it sets buttons off by accident."), options.excludeHoldingHand);
-
-            EditorGUILayout.Space(4);
             options.frameMode = (FrameMode)EditorGUILayout.EnumPopup(new GUIContent("Hand direction", "Auto reads the skeleton. Hand-bone axes uses fixed axes of the hand bone (rig-specific)."), options.frameMode);
             if (options.frameMode == FrameMode.BoneAxes)
             {
@@ -111,27 +142,11 @@ namespace CoyotePanel.Editor
                 options.fingersAxis = (BoneAxis)EditorGUILayout.EnumPopup("Fingers = bone axis", options.fingersAxis);
             }
 
-            EditorGUILayout.Space(4);
-            options.outputFolder = EditorGUILayout.TextField(new GUIContent("Output folder", "Generated meshes, materials and the animator controller are written to <folder>/<avatar name>/."), options.outputFolder);
-
-            EditorGUILayout.Space(8);
-            string problem = CoyotePanelInstaller.Validate(avatar, options);
-            using (new EditorGUI.DisabledScope(problem != null))
-            {
-                if (GUILayout.Button(panel != null ? "Rebuild panel on this avatar" : "Install panel on this avatar", GUILayout.Height(28)))
-                {
-                    try { lastMessage = CoyotePanelInstaller.Install(avatar, options); lastType = MessageType.Info; Debug.Log("[CoyotePanel] " + lastMessage); }
-                    catch (System.Exception e) { lastMessage = e.Message; lastType = MessageType.Error; Debug.LogError(e); }
-                    panel = CoyotePanelInstaller.FindPanel(avatar);
-                }
-            }
-            if (problem != null) EditorGUILayout.HelpBox(problem, MessageType.None);
-
             if (panel != null)
             {
                 var content = panel.Find("Container/Content");
                 EditorGUILayout.Space(6);
-                EditorGUILayout.LabelField("Preview", EditorStyles.boldLabel);
+                EditorGUILayout.LabelField("This panel", EditorStyles.boldLabel);
                 if (content != null)
                 {
                     bool shown = content.gameObject.activeSelf;
@@ -140,17 +155,25 @@ namespace CoyotePanel.Editor
                         Undo.RecordObject(content.gameObject, "Toggle Coyote panel preview");
                         content.gameObject.SetActive(!shown);
                     }
-                    if (shown)
+                    if (isPrefab)
+                        EditorGUILayout.HelpBox("In the game it starts hidden, shown by the 'Show panel' menu toggle, whether it is visible here or not.", MessageType.None);
+                    else if (shown)
                         EditorGUILayout.HelpBox("The panel is switched ON in the scene. Switch it off again before you upload: in the game it must start hidden and be shown by the 'Show panel' menu toggle.", MessageType.Warning);
+                }
+                if (GUILayout.Button("Check the panel (report in the console)"))
+                {
+                    lastMessage = CoyotePanelPrefab.Check(avatar);
+                    lastType = lastMessage.EndsWith("Problems: 0") ? MessageType.Info : MessageType.Warning;
+                    Debug.Log("[CoyotePanel] " + lastMessage);
                 }
                 using (new EditorGUILayout.HorizontalScope())
                 {
-                    if (GUILayout.Button("Remove panel (keep generated assets)"))
+                    if (GUILayout.Button(isPrefab ? "Remove panel" : "Remove panel (keep generated assets)"))
                     {
                         CoyotePanelInstaller.Remove(avatar, options, false);
                         lastMessage = "panel removed"; lastType = MessageType.Info;
                     }
-                    if (GUILayout.Button("Remove panel + delete its assets"))
+                    if (!isPrefab && GUILayout.Button("Remove panel + delete its assets"))
                     {
                         if (EditorUtility.DisplayDialog("Coyote Panel", "Delete the panel and the folder " + CoyotePanelInstaller.OutputDirFor(avatar, options) + "?", "Delete", "Cancel"))
                         {
@@ -158,6 +181,27 @@ namespace CoyotePanel.Editor
                             lastMessage = "panel and assets removed"; lastType = MessageType.Info;
                         }
                     }
+                }
+            }
+
+            EditorGUILayout.Space(8);
+            EditorGUILayout.LabelField("Custom build (optional)", EditorStyles.boldLabel);
+            EditorGUILayout.HelpBox(
+                "Instead of the ready-made panel: builds one into your Assets folder with your own touch-button settings, placed " +
+                "with the settings above. A fingertip presses a button when it gets within about (radius + height) of the plate: " +
+                "if buttons fire from too far away, lower these; if you have to push the finger far in, raise them.", MessageType.Info);
+            options.touchRadius = EditorGUILayout.Slider(new GUIContent("Touch radius (m)", "Radius of the sensor sphere of each button."), options.touchRadius, 0.002f, 0.03f);
+            options.touchHeight = EditorGUILayout.Slider(new GUIContent("Touch height (m)", "How far in front of the plate the sensor sphere sits (negative = behind the surface)."), options.touchHeight, -0.01f, 0.03f);
+            options.excludeHoldingHand = EditorGUILayout.Toggle(new GUIContent("Ignore the holding hand", "Off: the fingers of both of your hands press the buttons. On: the hand that holds the panel is left out, in case it sets buttons off by accident."), options.excludeHoldingHand);
+            options.outputFolder = EditorGUILayout.TextField(new GUIContent("Output folder", "Generated meshes, materials and the animator controller are written to <folder>/<avatar name>/."), options.outputFolder);
+            using (new EditorGUI.DisabledScope(problem != null))
+            {
+                if (GUILayout.Button(panel == null ? "Build a custom panel on this avatar"
+                        : (isPrefab ? "Replace with a custom-built panel" : "Rebuild the custom panel")) && ConfirmReplacingPrefab(avatar))
+                {
+                    try { lastMessage = CoyotePanelInstaller.Install(avatar, options); lastType = MessageType.Info; Debug.Log("[CoyotePanel] " + lastMessage); }
+                    catch (System.Exception e) { lastMessage = e.Message; lastType = MessageType.Error; Debug.LogError(e); }
+                    Restart();
                 }
             }
 

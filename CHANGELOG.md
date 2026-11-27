@@ -14,11 +14,13 @@ Unity (`unity/`) has its own version number, listed in [its changelog](unity/io.
   the Bluetooth card switches the early sending off.
 - **Zero one channel**: the new `CoyoteZeroA` / `CoyoteZeroB` parameters (the panel's A / B **ZERO** buttons) put that channel at 0
   at once, including a level set in the window or a running shock.
+- **Unity panel: a ready-made prefab** that you drag onto an avatar and move wherever you like, with instructions for AI
+  assistants (see the [panel's changelog](unity/io.github.eduardomv13.coyote-panel/CHANGELOG.md)).
 - **DPS penetration tab** (SPS3): the distance to another player's socket or plug drives the frequency (10–100 Hz at the
   panel's power) or the power (50–100 % of the panel's, silent while nothing is connected). Needs the new DPS sensors of
   the Unity package. Always starts off. Not tried in VRChat with a second player yet.
 - `tools/send_test_osc.py --dps` (a fake partner) and `--zero`.
-- 384 automated tests (it was 327).
+- 388 automated tests (it was 327).
 
 ## 1.4.0 (2026-11-06)
 

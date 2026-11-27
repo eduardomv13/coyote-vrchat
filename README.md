@@ -59,10 +59,12 @@ an intensity ceiling, a latched emergency stop, and an optional watchdog. Detail
 - Safety layer: an intensity ceiling for each channel, maximum rise speed, latched emergency stop, OSC watchdog, zero on (re)connect.
 - Optional AI control through a localhost-only, token-protected API and an MCP server (Claude Code / Claude Desktop),
   with its own lower ceiling.
-- An optional **in-game control panel for your avatar** (sliders, buttons, frequency; a Unity package that installs with
-  Modular Avatar). It is a separate piece: see [unity/README.md](unity/README.md).
+- An optional **in-game control panel for your avatar** (sliders, buttons, frequency): a Unity package with a ready-made
+  prefab you drag onto your avatar and move wherever you like (Modular Avatar), or
+  [have an AI assistant install it](unity/README.md#let-an-ai-assistant-install-it). It is a separate piece: see
+  [unity/README.md](unity/README.md#quick-start-ready-made-prefab).
 - **One file to run**: `CoyoteVRChat.exe` (no Python needed), with its own logo. See [Install](#1-install).
-- 384 automated tests (protocol, Bluetooth with a simulated Coyote, send delay, OSC, API, MCP, interface logic, the
+- 388 automated tests (protocol, Bluetooth with a simulated Coyote, send delay, OSC, API, MCP, interface logic, the
   shock trigger, DPS, the packaging, and checks on the Unity package that do not need Unity).
 
 **Tested on:** Windows 11, a real Coyote 3.0, and VRChat on PC. The automated tests use a simulated Coyote. Other
@@ -76,6 +78,10 @@ Linux or macOS).
 You need **Windows 10/11 with Bluetooth LE**.
 
 ### The easy way: the `.exe` (no Python)
+
+> The latest release (1.4.0) is older than some features on this page: the **DPS penetration** tab, the panel's **ZERO**
+> buttons (`CoyoteZeroA`/`B`) and *Instant send* are not in its `.exe` yet. Until the next release, get them by
+> [running from the source](#running-it-from-the-source-python).
 
 1. Download `CoyoteVRChat-<version>.exe` from the [Releases](https://github.com/eduardomv13/coyote-vrchat/releases) page
    (every version stays there; see the [changelog](CHANGELOG.md)). Put it anywhere you like — it is a single file.
@@ -244,8 +250,9 @@ It is the **Shock contact** tab of the window.
 The **DPS penetration** tab uses the distance between your avatar's SPS sockets and **another player's** socket or plug.
 Your own plug and sockets never count.
 
-**On the avatar** (VRCFury SPS sockets; SPS3 needs VRCFury 1.15xx or newer and VRChat SDK 3.10.6 or newer): install the
-[Unity package](unity/README.md) and run **Tools → Coyote Panel → Install DPS sensors on selected avatar**, then upload.
+**On the avatar** (VRCFury SPS sockets; SPS3 needs VRCFury 1.15xx or newer and VRChat SDK 3.10.6 or newer): add the
+[Unity package](unity/README.md) to your project and run **Tools → Coyote Panel → Install DPS sensors on selected
+avatar**, then upload.
 It puts three local contact receivers on every socket (they cost no synced parameters and do not count toward the
 performance rank) that send `CoyoteDPS/<socket>/Sock`, `/Pen` and `/Root` over OSC. Other players are detected by the
 contacts of SPS3, and of the older SPS/TPS compatibility contacts (SPS3 sends those by default).

@@ -1,4 +1,5 @@
-// Meshes, materials and textures of the panel. Everything generated is written to a per-avatar folder under Assets/.
+// Meshes, materials and textures of the panel. A custom build writes them to a per-avatar folder under Assets/; the
+// ready-made prefab ships its own copy in Prefab/Parts (written by CoyotePanelPrefabBuilder).
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
@@ -13,8 +14,13 @@ namespace CoyotePanel.Editor
         public Material matPlate, matDigit, matBody, matGold, matNeedle;
 
         readonly string dir;
+        readonly bool portable;     // only shaders that every Unity project has (for the prefab shipped in the package)
 
-        public PanelAssets(string outputDir) { dir = outputDir; }
+        public PanelAssets(string outputDir, bool builtInShadersOnly = false)
+        {
+            dir = outputDir;
+            portable = builtInShadersOnly;
+        }
 
         public void BuildAll()
         {
@@ -32,7 +38,7 @@ namespace CoyotePanel.Editor
 
         // ---------------------------------------------------------------- textures
         // Folder of this package (or of the loose folder, if someone copied it into Assets/): the parent of our Editor/ folder.
-        static string PackageRoot()
+        internal static string PackageRoot()
         {
             foreach (var guid in AssetDatabase.FindAssets("CoyotePanel.Editor t:AssemblyDefinitionAsset"))
             {
@@ -113,19 +119,41 @@ namespace CoyotePanel.Editor
             return m;
         }
 
-        // body and reliefs: lit (give volume). lilToon if the project has it, the built-in Standard shader otherwise.
+        // body and reliefs: lit (give volume). lilToon if the project has it, the built-in Standard shader otherwise (and
+        // always for the shipped prefab, which must not depend on lilToon).
         Material LitMat(string name, Color c)
         {
-            var sh = Shader.Find("lilToon");
+            var sh = portable ? null : Shader.Find("lilToon");
             if (sh == null) sh = Shader.Find("Standard");
             var m = GetMat(name, sh);
             if (m.HasProperty("_Color")) m.SetColor("_Color", c);
             if (m.HasProperty("_LightMinLimit")) m.SetFloat("_LightMinLimit", 0.35f);
             if (m.HasProperty("_UseShadow")) m.SetFloat("_UseShadow", 0f);
             if (m.HasProperty("_Cull")) m.SetFloat("_Cull", 2f);
+            if (portable) MatteWithOwnGlow(m, c);
             EditorUtility.SetDirty(m);
             return m;
         }
+
+        // Standard shader for the prefab: matte (the black body stays black), and the gold glows with its own color and takes
+        // only a little of the world's light. Side by side in the editor it matches the lilToon material of a custom build,
+        // and it stays readable in dark worlds.
+        static void MatteWithOwnGlow(Material m, Color c)
+        {
+            m.SetFloat("_Metallic", 0f);
+            m.SetFloat("_Glossiness", 0.2f);
+            m.SetFloat("_SpecularHighlights", 0f);
+            m.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+            m.SetFloat("_GlossyReflections", 0f);
+            m.EnableKeyword("_GLOSSYREFLECTIONS_OFF");
+            if (c.maxColorComponent <= 0f) return;      // pure black: no glow
+            m.SetColor("_Color", new Color(c.r * DIFFUSE, c.g * DIFFUSE, c.b * DIFFUSE, 1f));
+            m.SetColor("_EmissionColor", c);
+            m.EnableKeyword("_EMISSION");
+            m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+        }
+
+        const float DIFFUSE = 0.1f;
 
         // ---------------------------------------------------------------- meshes
         Mesh Persist(Mesh m, string file)

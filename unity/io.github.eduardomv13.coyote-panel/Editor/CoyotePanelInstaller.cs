@@ -1,8 +1,9 @@
-// Builds (or rebuilds) the "Coyote Panel" child object on a VRChat avatar.
+// Builds (or rebuilds) a custom "Coyote Panel" child object on a VRChat avatar. (The ready-made prefab, which can simply
+// be dragged onto an avatar, is built from the same pieces by CoyotePanelPrefabBuilder.)
 //
 // 100% non-destructive: the install only adds ONE child object of the avatar root, carrying Modular Avatar components
 // (Merge Animator, Parameters, Menu Installer, Bone Proxy, Object Toggle). Nothing of the avatar itself is edited.
-// Re-running it deletes the previous "Coyote Panel" child and rebuilds everything from scratch.
+// Re-running it deletes the previous panel (custom or prefab) and rebuilds everything from scratch.
 //
 // OSC contract with the PC program (coyote-vrchat):
 //   CoyoteA / CoyoteB : float 0-1 (= panel value / 200)    CoyoteFreq : int Hz (1-100, default 50)    CoyoteStop : bool
@@ -31,9 +32,23 @@ namespace CoyotePanel.Editor
             return d != null ? d.gameObject : null;
         }
 
+        /// <summary>The avatar's panel: its "Coyote Panel" child, else a ready-made prefab placed anywhere under it.</summary>
         public static Transform FindPanel(GameObject avatar)
         {
-            return avatar != null ? avatar.transform.Find(RootName) : null;
+            var all = FindPanels(avatar);
+            return all.Count > 0 ? all[0].transform : null;
+        }
+
+        /// <summary>Every Coyote panel of the avatar (more than one is a mistake: they would all write CoyoteA/B).</summary>
+        public static List<GameObject> FindPanels(GameObject avatar)
+        {
+            var found = new List<GameObject>();
+            if (avatar == null) return found;
+            var child = avatar.transform.Find(RootName);
+            if (child != null) found.Add(child.gameObject);
+            foreach (var t in avatar.GetComponentsInChildren<Transform>(true))
+                if (t != child && CoyotePanelPrefab.IsPrefabPanel(t.gameObject)) found.Add(t.gameObject);
+            return found;
         }
 
         /// <summary>Why the avatar cannot get the panel, or null if it can.</summary>
@@ -55,7 +70,7 @@ namespace CoyotePanel.Editor
             return o.outputFolder.TrimEnd('/') + "/" + (safe.Length > 0 ? safe.ToString() : "Avatar");
         }
 
-        static void EnsureFolder(string path)
+        internal static void EnsureFolder(string path)
         {
             var parts = path.Split('/');
             string cur = parts[0];
@@ -67,10 +82,15 @@ namespace CoyotePanel.Editor
             }
         }
 
+        static void RemovePanels(GameObject avatar)
+        {
+            foreach (var panel in FindPanels(avatar))
+                if (panel != null) Undo.DestroyObjectImmediate(panel);   // null: it was inside another one already removed
+        }
+
         public static void Remove(GameObject avatar, CoyotePanelOptions o, bool deleteGeneratedAssets)
         {
-            var old = FindPanel(avatar);
-            if (old != null) Undo.DestroyObjectImmediate(old.gameObject);
+            RemovePanels(avatar);
             if (deleteGeneratedAssets)
             {
                 var dir = OutputDirFor(avatar, o);
@@ -89,8 +109,7 @@ namespace CoyotePanel.Editor
             var frame = HandFrame.Compute(avatar.GetComponent<Animator>(), o);
 
             AssetDatabase.Refresh();
-            var old = FindPanel(avatar);
-            if (old != null) Undo.DestroyObjectImmediate(old.gameObject);
+            RemovePanels(avatar);      // also a ready-made prefab: there must be only one panel
             try
             {
                 return Build(avatar, o, frame);
@@ -98,8 +117,7 @@ namespace CoyotePanel.Editor
             catch
             {
                 // do not leave a half-built panel on the avatar
-                var partial = FindPanel(avatar);
-                if (partial != null) Undo.DestroyObjectImmediate(partial.gameObject);
+                RemovePanels(avatar);
                 throw;
             }
         }
@@ -130,21 +148,52 @@ namespace CoyotePanel.Editor
             bp.boneReference = HandFrame.HandBone(o.hand);
             bp.attachmentMode = BoneProxyAttachmentMode.AsChildAtRoot;
 
+            var container = AddContainer(panel, handTarget.transform);
+            var content = Child(container, "Content");
+            frame.Place(content.transform, o, avatar.transform.lossyScale.y);
+            content.SetActive(false); // default: panel hidden (the "Show panel" toggle turns it on)
+            FillContent(content, assets, o);
+
+            // ------------------------------------------------ animator FX
+            var ctrl = PanelController.Build(dir + "/CoyotePanel_FX.controller");
+
+            // ------------------------------------------------ Modular Avatar
+            var toggle = AddAvatarComponents(panel, ctrl);
+            var tobj = new ToggledObject();
+            tobj.Object = new AvatarObjectReference();
+            tobj.Object.referencePath = RelPath(avatar.transform, content.transform);
+            tobj.Active = true;
+            toggle.Objects.Add(tobj);
+
+            AssetDatabase.SaveAssets();
+            UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(avatar.scene);
+            o.Save();
+            return "installed on '" + avatar.name + "' | " + frame.note + " | assets in " + dir + " | controller=" + AssetDatabase.GetAssetPath(ctrl);
+        }
+
+        // ================================================================ pieces shared with the ready-made prefab
+        // (CoyotePanelPrefabBuilder builds the shipped prefab out of the very same parts)
+
+        /// <summary>The object that holds the panel. It follows <paramref name="handTarget"/> through ONE VRCParentConstraint;
+        /// "Lock in world" turns on FreezeToWorld, and the container then stays at its last world pose.</summary>
+        internal static GameObject AddContainer(GameObject panel, Transform handTarget)
+        {
             var container = Child(panel, "Container");
-            container.transform.SetPositionAndRotation(hand.position, hand.rotation);
+            container.transform.SetPositionAndRotation(handTarget.position, handTarget.rotation);
             var pc = container.AddComponent<VRCParentConstraint>();
             pc.TargetTransform = container.transform;
-            pc.Sources.Add(new VRCConstraintSource(handTarget.transform, 1f, Vector3.zero, Vector3.zero));
+            pc.Sources.Add(new VRCConstraintSource(handTarget, 1f, Vector3.zero, Vector3.zero));
             pc.IsActive = true;            // always on; FreezeToWorld does the locking
             pc.FreezeToWorld = false;      // default: follows the hand
             pc.GlobalWeight = 1f;
             pc.SolveInLocalSpace = false;
             pc.Locked = true;
+            return container;
+        }
 
-            var content = Child(container, "Content");
-            frame.Place(content.transform, o, avatar.transform.lossyScale.y);
-            content.SetActive(false); // default: panel hidden (the "Show panel" toggle turns it on)
-
+        /// <summary>Everything seen and touched: the plate, the digits and markers, the grips and the touch buttons.</summary>
+        internal static void FillContent(GameObject content, PanelAssets assets, CoyotePanelOptions o)
+        {
             var st = Child(content, "Static3D");
             var sr = st.AddComponent<SkinnedMeshRenderer>();
             sr.sharedMesh = assets.statics;
@@ -180,11 +229,12 @@ namespace CoyotePanel.Editor
             AddTouch(content, "F_Up", new Vector3(BTN_UP_X, ROW_F, tz), TB_UP, selfTag, tr);
             AddTouch(content, "A_Zero", new Vector3(ZERO_X, ROW_A, tz), TB_AZERO, selfTag, tr);
             AddTouch(content, "B_Zero", new Vector3(ZERO_X, ROW_B, tz), TB_BZERO, selfTag, tr);
+        }
 
-            // ------------------------------------------------ animator FX
-            var ctrl = PanelController.Build(dir + "/CoyotePanel_FX.controller");
-
-            // ------------------------------------------------ Modular Avatar
+        /// <summary>The Modular Avatar side: the FX controller, the parameters and the "Coyote" menu. Returns the (still
+        /// empty) object toggle of the "Show panel" menu item; the caller tells it what to switch.</summary>
+        internal static ModularAvatarObjectToggle AddAvatarComponents(GameObject panel, UnityEditor.Animations.AnimatorController ctrl)
+        {
             var ma = panel.AddComponent<ModularAvatarMergeAnimator>();
             ma.animator = ctrl;
             ma.layerType = VRCAvatarDescriptor.AnimLayerType.FX;
@@ -225,21 +275,12 @@ namespace CoyotePanel.Editor
             showItem.PortableControl.Parameter = P_SHOW;
             showItem.PortableControl.Value = 1f;
             showItem.isSynced = true; showItem.isSaved = false; showItem.isDefault = false;
-            var tog = show.AddComponent<ModularAvatarObjectToggle>();
-            var tobj = new ToggledObject();
-            tobj.Object = new AvatarObjectReference();
-            tobj.Object.referencePath = RelPath(avatar.transform, content.transform);
-            tobj.Active = true;
-            tog.Objects.Add(tobj);
+            var toggle = show.AddComponent<ModularAvatarObjectToggle>();
 
             MenuToggle(menu, "Lock in world", P_ANCHOR, true);
             MenuButton(menu, "Zero channels", P_ZERO);
             MenuButton(menu, "STOP", P_STOP);
-
-            AssetDatabase.SaveAssets();
-            UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(avatar.scene);
-            o.Save();
-            return "installed on '" + avatar.name + "' | " + frame.note + " | assets in " + dir + " | controller=" + AssetDatabase.GetAssetPath(ctrl);
+            return toggle;
         }
 
         // ================================================================ scene helpers
@@ -263,7 +304,7 @@ namespace CoyotePanel.Editor
             it.isSynced = false; it.isSaved = false; it.isDefault = false;
         }
 
-        static GameObject Child(GameObject parent, string name)
+        internal static GameObject Child(GameObject parent, string name)
         {
             var g = new GameObject(name);
             g.transform.SetParent(parent.transform, false);
