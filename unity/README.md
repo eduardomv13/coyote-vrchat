@@ -321,7 +321,7 @@ fired from too far away, and only one hand's fingers pressed them (0.2.0 left ou
 purpose). The fact that one hand's fingers did press them also shows that an avatar's own fingertip senders are detected
 by its own receivers. Those two problems are what 0.2.1 changes, and 0.2.1 itself has not been tried yet.
 
-**Unreleased changes (0 buttons, direct slider, DPS sensors), checked on 2026-11-27 without VRChat:** installed on the
+**The 0.4.0 changes (0 buttons, direct slider, DPS sensors), checked on 2026-11-27 without VRChat:** installed on the
 author's avatar with VRCFury 1.1525.0 (SPS3) and SDK 3.10.6, a VRCFury test copy was built and inspected (17 panel layers,
 931 transitions none dead, the 18 DPS receivers exactly at their SPS3 sockets' entrances, 184/256 bits of synced memory),
 and the controller exported from that Unity project passes the simulator's 187 checks (including the slider reaching any
@@ -476,7 +476,7 @@ the author's avatar has).
 | A custom-built panel is always visible in the game | You left the preview on. Turn off `Coyote Panel/Container/Content` (the options window has a button) and upload again. |
 | In the game the panel moves but nothing reaches the program | OSC enabled? **Options > OSC > Reset Config**, then select the avatar again. Is the program running and showing "OSC: receiving"? See [docs/AVATAR_SETUP.md](../docs/AVATAR_SETUP.md). |
 | `CoyoteA`/`CoyoteB` jump back to 0 or flicker | Something else also writes them (for example a radial puppet). Remove it: the panel owns those two parameters. |
-| The slider only adds 30 and then goes back | That is how 0.3.0 works on purpose: the slider is a boost of up to +30 on top of the level set with the −/+ buttons, and letting go gives the old level back. |
+| The slider only adds 30 and then goes back | That is on purpose (since 0.3.0): the slider is a boost of up to +30 on top of the level set with the −/+ buttons, and letting go gives the old level back. |
 | The −/+ buttons do nothing | If someone (or you) is holding or has *posed* that channel's grip, the buttons are ignored until the grip is let go (or the pose is released). |
 | "Parameter memory exceeded" on upload | The panel adds 26 bits. Free some elsewhere, or remove the panel. |
 | The Coyote submenu is not in the radial menu | The root menu is probably full (8 controls). Move the `Coyote` submenu (Install Target on its Menu Installer). |

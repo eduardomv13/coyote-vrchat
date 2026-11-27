@@ -4,7 +4,7 @@ Every version has a number and its own [GitHub release](https://github.com/eduar
 `vMAJOR.MINOR.PATCH`). Old releases are never removed or replaced: a new version is a new release. The in-game panel for
 Unity (`unity/`) has its own version number, listed in [its changelog](unity/io.github.eduardomv13.coyote-panel/CHANGELOG.md).
 
-## Unreleased
+## 1.5.0 (2026-11-27)
 
 - **Much shorter delay from a click to the device.** A change (window, VRChat, AI, shock, DPS) now wakes the Bluetooth
   loop, which sends it at once (at least 30 ms after the previous packet) instead of waiting for the next 100 ms tick;

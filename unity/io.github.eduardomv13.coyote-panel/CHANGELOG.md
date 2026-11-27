@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 **Checked in Unity (VRCFury 1.1525.0 with SPS3, VRChat SDK 3.10.6, Modular Avatar 1.16.2: installed on an avatar, test
 copies built and inspected) and with the offline simulator; not tried in VRChat yet.**

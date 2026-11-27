@@ -79,10 +79,6 @@ You need **Windows 10/11 with Bluetooth LE**.
 
 ### The easy way: the `.exe` (no Python)
 
-> The latest release (1.4.0) is older than some features on this page: the **DPS penetration** tab, the panel's **ZERO**
-> buttons (`CoyoteZeroA`/`B`) and *Instant send* are not in its `.exe` yet. Until the next release, get them by
-> [running from the source](#running-it-from-the-source-python).
-
 1. Download `CoyoteVRChat-<version>.exe` from the [Releases](https://github.com/eduardomv13/coyote-vrchat/releases) page
    (every version stays there; see the [changelog](CHANGELOG.md)). Put it anywhere you like — it is a single file.
 2. Double-click it. The window opens (the first start takes a few seconds, because the file unpacks itself).
