@@ -411,11 +411,16 @@ not committed). The recipe is `coyote_vrchat.spec`. UPX compression is deliberat
 flagged by antivirus software much more often. Check the result with `CoyoteVRChat.exe --selftest`.
 
 **Where the files on the Releases page come from.** They are not built on a personal computer: publishing a release
-triggers `.github/workflows/release-exe.yml`, which builds the `.exe` on a clean GitHub Windows machine from the tagged
-source, runs the tests, checks that `--version` matches the tag and that `--selftest` and the MCP handshake work, and then
-attaches `CoyoteVRChat-<version>.exe` and `SHA256SUMS.txt` to the release. (To repeat it for an existing release, use
-*Actions → Release exe → Run workflow* with the tag.) The log of each build is public, so you can see exactly what
-produced the file.
+triggers `.github/workflows/build-exe.yml`, which builds the `.exe` on a clean GitHub Windows machine from the tagged
+source, runs the tests, checks that `--version` matches the tag and that `--selftest` and the MCP handshake work, runs the
+program end to end (`tools/smoke_test.py`: a simulated Coyote asked for its status through MCP), and then attaches
+`CoyoteVRChat-<version>.exe` and `SHA256SUMS.txt` to the release. Only that last step can write to the repository. (To
+repeat it for an existing release, use *Actions → Build exe → Run workflow* with the tag.) The log of each build is
+public, so you can see exactly what produced the file.
+
+**Development builds.** The same workflow runs on every push to `main` and on every pull request: open the run under
+*Actions → Build exe* and download the `CoyoteVRChat-windows` artifact (you need to be signed in to GitHub). Its
+`CoyoteVRChat-dev-<commit>.exe` is not a release.
 
 What the tests do **not** cover: that PyInstaller really produces a working `.exe` that looks right. The window, the logo
 and the three options were checked by opening the program on Windows 11 before each release. The logo is drawn by
@@ -430,6 +435,7 @@ run.bat                      installs and opens (Windows)
 build_exe.bat                builds CoyoteVRChat.exe (PyInstaller, recipe in coyote_vrchat.spec; also left in dist\)
 assets/                      the logo (coyote.ico, coyote.png); tools/make_icon.py draws it
 tools/send_test_osc.py       sends fake VRChat OSC parameters to the program
+tools/smoke_test.py          end-to-end check of the source or a built .exe (simulated Coyote, local API, MCP)
 docs/AVATAR_SETUP.md         adding the parameters and a menu to a VRChat avatar
 unity/                       Unity package: a hand-held control panel for your avatar (Modular Avatar), with its guide
 coyote_vrc/

@@ -4,6 +4,17 @@ Every version has a number and its own [GitHub release](https://github.com/eduar
 `vMAJOR.MINOR.PATCH`). Old releases are never removed or replaced: a new version is a new release. The in-game panel for
 Unity (`unity/`) has its own version number, listed in [its changelog](unity/io.github.eduardomv13.coyote-panel/CHANGELOG.md).
 
+## Unreleased
+
+Build and automation only (the program is the same as 1.5.0), from
+[pull request #1](https://github.com/eduardomv13/coyote-vrchat/pull/1) by Mati1060:
+
+- Every push to `main` and every pull request now builds the `.exe`, downloadable as an artifact of the run.
+- Every build runs the program end to end (`tools/smoke_test.py`): a simulated Coyote is asked for its status through the
+  MCP server, the way an AI does it.
+- Only the step that attaches files to a release can write to the repository.
+- The GitHub Actions moved to their Node 24 versions, which ends the Node 20 deprecation warning.
+
 ## 1.5.0 (2026-11-27)
 
 - **Much shorter delay from a click to the device.** A change (window, VRChat, AI, shock, DPS) now wakes the Bluetooth
