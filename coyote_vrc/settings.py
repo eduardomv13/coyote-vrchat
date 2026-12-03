@@ -112,13 +112,13 @@ class Settings:
     # --- DPS penetration control (see dps.py). The mode itself is not saved: it always starts off.
     dps_channel_a: bool = True        # which channels the DPS mode controls
     dps_channel_b: bool = True
-    dps_freq_far_hz: int = 10         # "distance -> frequency": far / just connected ... all the way
+    dps_freq_far_hz: int = 10         # "distance -> frequency": a plug's tip at the entrance ... all the way in
     dps_freq_near_hz: int = 100
     dps_freq_silent_idle: bool = False   # "distance -> frequency": nothing connected = silent instead of the far frequency
-    dps_power_min_pct: int = 50       # "distance -> power": % of the panel's power on connecting ... all the way
+    dps_power_min_pct: int = 50       # "distance -> power": % of the panel's power at the entrance ... all the way in
     dps_power_max_pct: int = 100
     dps_socket_range_cm: int = 20     # another player's socket counts as connected within this distance
-    dps_plug_start_cm: int = 5        # a plug counts as connected from this far before its tip reaches the entrance
+    # (a plug connects exactly when its tip reaches the entrance: the old dps_plug_start_cm setting is gone)
     dps_release_ms: int = 300         # keep the last value this long when contact flickers off
     dps_silence_timeout_s: int = 30   # 0 = off; no OSC at all for this long = nothing connected
     dps_sockets: list = field(default_factory=list)   # {"name", "a", "b"}, discovered from the avatar's sensors
@@ -145,9 +145,8 @@ class Settings:
     ai_cap: int = 50                  # maximum intensity the AI may request
     api_port: int = 8765
     api_token: str = ""
-    # --- initial defaults for each channel
+    # --- initial defaults for each channel (the pulse width is always 100: see control.PULSE_WIDTH)
     default_freq_hz: float = 50.0
-    default_width: int = 100
 
     def channel_ceiling(self, i: int) -> int:
         """Ceiling of channel `i` (0 = A, 1 = B)."""
@@ -169,7 +168,6 @@ class Settings:
         self.api_port = _clamp_int(self.api_port, 1, 65535, 8765)
         self.osc_timeout_s = _clamp_int(self.osc_timeout_s, 0, 3600, 0)
         self.ai_cap = _clamp_int(self.ai_cap, 0, 200, 50)
-        self.default_width = _clamp_int(self.default_width, 0, 100, 100)
         for ch in SHOCK_CHANNELS:
             for kind, lo, hi, d_lo, d_hi in (("pct", 1, 100, 10, 30), ("s", 1, 30, 3, 5)):
                 low, high = f"shock_{ch}_min_{kind}", f"shock_{ch}_max_{kind}"
@@ -196,7 +194,7 @@ class Settings:
             setattr(self, name, str(getattr(self, name) or "").strip())
         for name, lo, hi, default in (("dps_freq_far_hz", 1, 100, 10), ("dps_freq_near_hz", 1, 100, 100),
                                       ("dps_power_min_pct", 0, 100, 50), ("dps_power_max_pct", 0, 100, 100),
-                                      ("dps_socket_range_cm", 2, 45, 20), ("dps_plug_start_cm", 0, 30, 5),
+                                      ("dps_socket_range_cm", 2, 45, 20),
                                       ("dps_release_ms", 0, 2000, 300), ("dps_silence_timeout_s", 0, 600, 30)):
             setattr(self, name, _clamp_int(getattr(self, name), lo, hi, default))
         for name in ("dps_channel_a", "dps_channel_b", "dps_freq_silent_idle", "fast_send"):

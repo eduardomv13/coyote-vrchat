@@ -43,8 +43,8 @@ def plug_readings(base, length):
     return clamp01(1 - max(0.0, base - length) / R), clamp01(1 - base / R)
 
 
-def level(pen=0.0, root=0.0, sock=0.0, length=None, socket_range=0.20, plug_start=0.05):
-    return dps.socket_closeness(pen, root, sock, length, socket_range, plug_start)
+def level(pen=0.0, root=0.0, sock=0.0, length=None, socket_range=0.20):
+    return dps.socket_closeness(pen, root, sock, length, socket_range)
 
 
 class ParamNames(unittest.TestCase):
@@ -68,38 +68,45 @@ class SocketToSocket(unittest.TestCase):
 
 
 class Plugs(unittest.TestCase):
+    """Penetration depth: 0 when the tip reaches the entrance, 1 when the plug is all the way in."""
     LENGTH = 0.2
 
-    def run_in(self, bases, length=LENGTH, plug_start=0.05):
+    def run_in(self, bases, length=LENGTH):
         memory, out = None, []
         for base in bases:
             pen, root = plug_readings(base, length)
-            got, memory = level(pen=pen, root=root, length=memory, plug_start=plug_start)
+            got, memory = level(pen=pen, root=root, length=memory)
             out.append(got)
         return out, memory
 
-    def test_connects_just_before_the_entrance_and_is_1_fully_in(self):
-        bases = [0.30, 0.25, 0.20, 0.10, 0.0]          # tip 10 cm out, 5 cm out, at the entrance, half in, all the way
+    def test_zero_when_the_tip_reaches_the_entrance_and_1_all_the_way_in(self):
+        bases = [0.30, 0.21, 0.20, 0.15, 0.10, 0.0]   # tip 10 cm out, 1 cm out, at the entrance, 5 cm in, half, all in
         got, memory = self.run_in(bases)
         self.assertIsNone(got[0])
-        self.assertAlmostEqual(got[1], 0.0, places=6)
-        self.assertAlmostEqual(got[2], 0.2, places=6)
-        self.assertAlmostEqual(got[3], 0.6, places=6)
-        self.assertAlmostEqual(got[4], 1.0, places=6)
+        self.assertIsNone(got[1])                       # just outside: not connected yet
+        self.assertAlmostEqual(got[2], 0.0, places=6)   # the tip at the entrance is the start: 0 %
+        self.assertAlmostEqual(got[3], 0.25, places=6)
+        self.assertAlmostEqual(got[4], 0.5, places=6)
+        self.assertAlmostEqual(got[5], 1.0, places=6)
         self.assertAlmostEqual(memory, self.LENGTH, places=6)
 
     def test_the_length_is_measured_so_long_and_short_plugs_both_go_0_to_1(self):
         for length in (0.12, 0.2, 0.35):
             got, memory = self.run_in([length + 0.05, length, length / 2, 0.0], length=length)
             self.assertAlmostEqual(memory, length, places=6, msg=length)
-            self.assertAlmostEqual(got[0], 0.0, places=6)
-            self.assertAlmostEqual(got[2], (length / 2 + 0.05) / (length + 0.05), places=6)
+            self.assertIsNone(got[0])
+            self.assertAlmostEqual(got[1], 0.0, places=6)
+            self.assertAlmostEqual(got[2], 0.5, places=6)
             self.assertAlmostEqual(got[3], 1.0, places=6)
 
-    def test_monotonic_going_in(self):
-        got, _ = self.run_in([0.25 - i * 0.005 for i in range(51)])
-        values = [g for g in got if g is not None]
-        self.assertEqual(values, sorted(values))
+    def test_monotonic_going_in_and_back_out(self):
+        bases = [0.25 - i * 0.005 for i in range(51)]
+        got, _ = self.run_in(bases + bases[::-1])
+        going_in = [g for g in got[:51] if g is not None]
+        self.assertEqual(going_in, sorted(going_in))
+        self.assertEqual(going_in[0], 0.0)
+        self.assertEqual(going_in[-1], 1.0)
+        self.assertIsNone(got[-1])                      # out again: not connected
 
     def test_first_seen_already_inside_uses_a_plausible_length(self):
         pen, root = plug_readings(0.05, 0.3)       # the base is 5 cm away, deep inside a 30 cm plug: Pen is saturated
@@ -107,14 +114,20 @@ class Plugs(unittest.TestCase):
         self.assertIsNone(memory)
         self.assertTrue(0.5 < got <= 1.0, got)
 
-    def test_without_the_root_only_the_approach_counts(self):
-        # a plug without the "older sockets" compatibility sends no Root
+    def test_without_the_base_the_depth_is_unknown_and_never_jumps_to_100(self):
+        # a plug without the "older sockets" compatibility sends no Root: only "outside" or "in" can be told
         far, _ = level(pen=plug_readings(0.30, 0.2)[0])        # tip 10 cm out
-        near, _ = level(pen=plug_readings(0.225, 0.2)[0])      # tip 2.5 cm out
-        touching, _ = level(pen=plug_readings(0.20, 0.2)[0])
+        near, _ = level(pen=plug_readings(0.21, 0.2)[0])       # tip 1 cm out
+        entrance, _ = level(pen=plug_readings(0.20, 0.2)[0])
+        deep, _ = level(pen=plug_readings(0.02, 0.2)[0])
         self.assertIsNone(far)
-        self.assertAlmostEqual(near, 0.5, places=6)
-        self.assertAlmostEqual(touching, 1.0, places=6)
+        self.assertIsNone(near)
+        self.assertEqual((entrance, deep), (0.0, 0.0))
+
+    def test_the_plug_state_for_the_window(self):
+        self.assertIsNone(dps.plug_state(*plug_readings(0.30, 0.2)))
+        self.assertEqual(dps.plug_state(*plug_readings(0.10, 0.2)), dps.PLUG_DEPTH)
+        self.assertEqual(dps.plug_state(plug_readings(0.10, 0.2)[0], 0.0), dps.PLUG_NO_BASE)
 
     def test_the_memory_is_forgotten_when_the_plug_is_gone(self):
         pen, root = plug_readings(0.22, 0.2)
@@ -122,10 +135,16 @@ class Plugs(unittest.TestCase):
         self.assertIsNotNone(memory)
         self.assertEqual(level(length=memory), (None, None))
 
-    def test_the_closest_of_plug_and_socket_wins(self):
-        pen, root = plug_readings(0.20, 0.2)                    # 0.2
-        got, _ = level(pen=pen, root=root, sock=socket_reading(0.05))   # 0.75
-        self.assertAlmostEqual(got, 0.75, places=6)
+    def test_a_plug_near_decides_alone(self):
+        # the other player's own socket usually sits by the plug's base: it must not raise the level before the plug
+        # is in, nor above its depth
+        sock = socket_reading(0.05)                                   # alone it would be 75 %
+        self.assertIsNone(level(*plug_readings(0.30, 0.2), sock=sock)[0])
+        self.assertAlmostEqual(level(*plug_readings(0.20, 0.2), sock=sock)[0], 0.0, places=6)
+        self.assertAlmostEqual(level(*plug_readings(0.10, 0.2), sock=sock, length=0.2)[0], 0.5, places=6)
+
+    def test_with_no_plug_near_a_socket_still_counts(self):
+        self.assertAlmostEqual(level(sock=socket_reading(0.05))[0], 0.75, places=6)
 
 
 class Modes(unittest.TestCase):
@@ -499,11 +518,12 @@ class ThroughTheEngine(unittest.TestCase):
 
 class SettingsCleaning(unittest.TestCase):
     def test_values_are_clamped_and_sockets_cleaned(self):
-        s = Settings(dps_freq_far_hz=0, dps_freq_near_hz=500, dps_socket_range_cm=999, dps_plug_start_cm=-4,
+        s = Settings(dps_freq_far_hz=0, dps_freq_near_hz=500, dps_socket_range_cm=999,
                      dps_release_ms="x", dps_sockets=[{"name": " A "}, {"name": "A"}, {"name": ""}, "junk",
                                                        {"name": "B", "a": False, "b": False}]).validate()
-        self.assertEqual((s.dps_freq_far_hz, s.dps_freq_near_hz, s.dps_socket_range_cm, s.dps_plug_start_cm,
-                          s.dps_release_ms), (1, 100, 45, 0, 300))
+        self.assertEqual((s.dps_freq_far_hz, s.dps_freq_near_hz, s.dps_socket_range_cm, s.dps_release_ms),
+                         (1, 100, 45, 300))
+        self.assertFalse(hasattr(s, "dps_plug_start_cm"))   # a plug now starts exactly at the entrance
         self.assertEqual(s.dps_sockets, [{"name": "A", "a": True, "b": True}, {"name": "B", "a": False, "b": False}])
 
     def test_old_settings_files_get_the_defaults(self):

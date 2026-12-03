@@ -57,10 +57,12 @@ class AsyncThread(threading.Thread):
 class BleakTransport:
     """Real transport, via bleak (WinRT on Windows)."""
 
+    DIRECT_TIMEOUT = 10.0   # a direct connection to a Coyote that is off or out of range gives up after this
+
     def __init__(self) -> None:
         self.client = None
+        self.direct_error = ""
         self._write_response = False
-        self._params_request = None   # must stay referenced: releasing it gives the short interval back
 
     @property
     def connected(self) -> bool:
@@ -87,50 +89,83 @@ class BleakTransport:
     async def connect(self, address: Optional[str], on_disconnect: Callable[[], None],
                       on_notify: Callable[[bytes], None]) -> dict:
         bleak = self._bleak()
-        device = None
-        if address:
-            device = await bleak.BleakScanner.find_device_by_address(address, timeout=8.0)
-        if device is None:  # no address, or the saved one did not show up: search by the Coyote 3.0 name
+        self.direct_error = ""
+        name = protocol.DEVICE_NAME
+        client = await self._connect_direct(bleak, address, on_disconnect) if address else None
+        if client is None:  # no saved address, or the direct connection failed: search by the Coyote 3.0 name
             device = await bleak.BleakScanner.find_device_by_filter(
                 lambda d, adv: (d.name or adv.local_name or "").strip() == protocol.DEVICE_NAME,
                 timeout=10.0,
             )
-        if device is None:
-            raise RuntimeError(
-                f"Coyote ({protocol.DEVICE_NAME}) not found — turn the device on, keep it near the PC and "
-                "close any other app connected to it (the Coyote accepts only one connection at a time)"
-            )
-        client = bleak.BleakClient(device, disconnected_callback=lambda _c: on_disconnect())
-        await client.connect()
-        self.client = client
+            if device is None:
+                raise RuntimeError(
+                    f"Coyote ({protocol.DEVICE_NAME}) not found — turn the device on, keep it near the PC and "
+                    "close any other app connected to it (the Coyote accepts only one connection at a time)"
+                    + (f"; direct connection: {self.direct_error}" if self.direct_error else "")
+                )
+            name = device.name or protocol.DEVICE_NAME
+            client = bleak.BleakClient(device, disconnected_callback=lambda _c: on_disconnect())
+            try:
+                await client.connect()
+            except BaseException:
+                await self._dispose(client)
+                raise
+        self.client = client   # from here on a failure is cleaned up by disconnect() (CoyoteLink._goodbye)
         char = client.services.get_characteristic(protocol.CHAR_WRITE)
         if char is None:
-            await client.disconnect()
-            raise RuntimeError("characteristic 0x150A not found — this device does not look like a Coyote 3.0")
+            # bleak silently skips a service Windows answers "access denied" for: it happens for a moment while another
+            # program (or one that just closed) still holds the Coyote. The next attempt usually gets it.
+            raise RuntimeError("Windows did not hand over the Coyote's command characteristic (0x150A); another program "
+                               "may still hold the device, or this is not a Coyote 3.0")
         self._write_response = "write-without-response" not in char.properties
         await client.start_notify(protocol.CHAR_NOTIFY, lambda _c, data: on_notify(bytes(data)))
-        info = {"name": device.name or protocol.DEVICE_NAME, "address": device.address}
-        info["low_latency"] = self._request_low_latency(client)
-        return info
+        # No request for a shorter connection interval: 1.5.0 asked Windows for its "throughput optimized" parameters
+        # (15 ms interval, 2 s supervision timeout) and the Coyote then dropped the link every 25-40 s. With the
+        # parameters Windows picks by itself (30 ms, 4 s) the link holds.
+        return {"name": name, "address": client.address}
 
-    def _request_low_latency(self, client) -> str:
-        """Asks Windows 11 for a short Bluetooth connection interval (about 15 ms instead of 30-60 ms): every packet then
-        reaches the device sooner. Best effort: returns the request status, or "" when it is not available."""
+    async def _connect_direct(self, bleak, address: str, on_disconnect: Callable[[], None]):
+        """Connects to the saved address WITHOUT scanning first; None when that fails (the caller then scans).
+
+        When the Coyote is paired in the Windows Bluetooth settings, Windows itself reconnects to it as soon as it is
+        switched on or right after the link drops (its light goes steady). A connected Coyote stops advertising, so it
+        never shows up in a scan, and the app used to report "not found" forever; a direct connection simply joins the
+        link Windows already holds. It works just as well for a Coyote that is advertising.
+        """
+        device = bleak.BLEDevice(address, protocol.DEVICE_NAME, None)
+        client = bleak.BleakClient(device, disconnected_callback=lambda _c: on_disconnect(),
+                                   timeout=self.DIRECT_TIMEOUT)
         try:
-            from winrt.windows.devices.bluetooth import BluetoothLEPreferredConnectionParameters as Preferred
-            requester = client._backend._requester          # the WinRT BluetoothLEDevice behind bleak
-            self._params_request = requester.request_preferred_connection_parameters(Preferred.throughput_optimized)
-            return str(getattr(self._params_request.status, "name", self._params_request.status))
+            await client.connect()
+            return client
+        except Exception as exc:
+            self.direct_error = f"{type(exc).__name__}: {exc}".rstrip(": ")
+        except BaseException:   # cancelled: Disconnect pressed or the program is closing
+            await self._dispose(client)
+            raise
+        await self._dispose(client)
+        return None
+
+    @staticmethod
+    async def _dispose(client) -> None:
+        """Releases everything bleak holds for this client, even when the link is already gone.
+
+        After a lost link bleak closes only the GATT session; the GATT service objects stay open until disconnect(),
+        which is also safe on a client that never connected (it returns at once)."""
+        try:
+            await asyncio.wait_for(client.disconnect(), timeout=5.0)
+        except Exception:
+            pass
+
+    def link_parameters(self) -> str:
+        """The parameters the link is really using right now, e.g. "interval 30.0 ms, supervision timeout 4.0 s"
+        (diagnostic only; "" when Windows does not tell)."""
+        try:
+            params = self.client._backend._requester.get_connection_parameters()   # the WinRT BluetoothLEDevice
+            return (f"interval {params.connection_interval * 1.25:.1f} ms, "
+                    f"supervision timeout {params.link_timeout / 100:.1f} s")
         except Exception:
             return ""
-
-    def connection_interval_ms(self) -> Optional[float]:
-        """The interval the link is really using right now (diagnostic only)."""
-        try:
-            params = self.client._backend._requester.get_connection_parameters()
-            return params.connection_interval * 1.25
-        except Exception:
-            return None
 
     async def write(self, data: bytes) -> None:
         await self.client.write_gatt_char(protocol.CHAR_WRITE, data, response=self._write_response)
@@ -143,15 +178,9 @@ class BleakTransport:
             return None
 
     async def disconnect(self) -> None:
-        request, self._params_request = self._params_request, None
-        if request is not None:
-            try:
-                request.close()
-            except Exception:
-                pass
         client, self.client = self.client, None
-        if client is not None and client.is_connected:
-            await client.disconnect()
+        if client is not None:   # also after a lost link: see _dispose
+            await self._dispose(client)
 
 
 class SimulatedTransport:
@@ -279,6 +308,7 @@ class IntensitySync:
 class CoyoteLink:
     PERIOD = 0.1    # the protocol requires a B0 every 100 ms
     MIN_GAP = 0.03  # a packet sent early because something changed never follows the previous one sooner than this
+    KEEP_LEVELS_S = 20.0   # a link that comes back within this keeps the requested levels; a longer outage zeroes them
 
     def __init__(self, control: Controller, settings: Settings, transport, log: Optional[Callable[[str], None]] = None):
         self.control = control
@@ -298,6 +328,7 @@ class CoyoteLink:
         self._task: Optional[asyncio.Task] = None
         self._battery_task: Optional[asyncio.Task] = None
         self._interval_task: Optional[asyncio.Task] = None
+        self._outage_timer: Optional[asyncio.TimerHandle] = None   # zeroes the levels if a drop lasts too long
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._wake = asyncio.Event()
         control.on_change = self.changed   # every change of the desired output sends the next packet right away
@@ -356,8 +387,11 @@ class CoyoteLink:
 
     async def _supervisor(self, address: Optional[str]) -> None:
         backoff = 1.0
+        loop = asyncio.get_running_loop()
+        lost_at: Optional[float] = None   # when an established link dropped (None: a first or manual connection)
         try:
             while self._want:
+                connected = False
                 try:
                     target = address or self.settings.device_address or None
                     self._set_state("connecting" if target else "searching")
@@ -369,21 +403,36 @@ class CoyoteLink:
                         self.settings.device_address = self.address
                     self.sync.reset()
                     self.bf_dirty = True
-                    self.control.reset_on_connect()
+                    self._cancel_outage_timer()
+                    gap = loop.time() - lost_at if lost_at is not None else None
+                    if gap is not None and gap <= self.KEEP_LEVELS_S:
+                        self.control.resume_after_drop(gap)    # a short drop: the levels continue
+                    else:
+                        self.control.reset_on_connect()        # first connection, or a drop longer than 20 s
+                    lost_at = None
+                    connected = True
                     self._set_state("connected")
                     self.log(f"Connected to {self.name} ({self.address})")
-                    if info.get("low_latency"):
-                        self.log(f"Bluetooth: asked Windows for a low-latency connection ({info['low_latency']})")
-                        self._interval_task = asyncio.create_task(self._log_interval())
+                    self._interval_task = asyncio.create_task(self._log_link())
+                    connected_at = asyncio.get_running_loop().time()
                     await self._stream()
                     if self._want:
-                        self.log("Bluetooth connection lost")
+                        lasted = asyncio.get_running_loop().time() - connected_at
+                        self.log(f"Bluetooth connection lost after {lasted:.0f} s")
                 except asyncio.CancelledError:
-                    raise
+                    if self._stop_requested():
+                        raise
+                    # Nobody cancelled this task: bleak raises CancelledError when Windows itself cancels a Bluetooth
+                    # operation (the link dropped while it was running). That is a lost link, not a stop: keep trying.
+                    self.error = "Windows cancelled a Bluetooth operation (the link was lost)"
+                    self.log(f"Bluetooth error: {self.error}")
                 except Exception as exc:
                     self.error = f"{type(exc).__name__}: {exc}"
                     self.log(f"Bluetooth error: {self.error}")
                 finally:
+                    if connected and self._want and self.settings.auto_reconnect:
+                        lost_at = loop.time()   # the levels are kept if the link is back within KEEP_LEVELS_S
+                        self._arm_outage_timer()
                     await self._goodbye()
                 if not self._want or not self.settings.auto_reconnect:
                     break
@@ -395,22 +444,49 @@ class CoyoteLink:
                 self._wake.clear()
                 backoff = min(backoff * 2, 10.0)
         finally:
+            self._cancel_outage_timer()
             self._want = False
             self._set_state("disconnected")
             self.log("Bluetooth disconnected")
+
+    def _arm_outage_timer(self) -> None:
+        self._cancel_outage_timer()
+        self._outage_timer = asyncio.get_running_loop().call_later(self.KEEP_LEVELS_S, self._outage_too_long)
+
+    def _cancel_outage_timer(self) -> None:
+        timer, self._outage_timer = self._outage_timer, None
+        if timer is not None:
+            timer.cancel()
+
+    def _outage_too_long(self) -> None:
+        """KEEP_LEVELS_S passed without the link coming back: zero the levels now (the window shows it at once)."""
+        self._outage_timer = None
+        if self.state != "connected":
+            self.control.zero_after_outage(self.KEEP_LEVELS_S)
+
+    def _stop_requested(self) -> bool:
+        """True when this task really is being stopped (Disconnect, program exit), as opposed to a CancelledError
+        that bleak raised for a Bluetooth operation Windows cancelled on its own."""
+        if not self._want:
+            return True
+        task = asyncio.current_task()
+        cancelling = getattr(task, "cancelling", None)   # Python 3.11+
+        return bool(cancelling is not None and cancelling())
 
     async def _goodbye(self) -> None:
         for task in (self._battery_task, self._interval_task):
             if task is not None and not task.done():
                 task.cancel()
+        # a CancelledError here can also come from Windows (see _supervisor); cleanup must finish either way, and a real
+        # stop has already cleared self._want, which ends the supervisor right after
         if self.transport.connected:
             try:  # leave the device at zero before exiting
                 await self.transport.write(protocol.encode_zero())
-            except Exception:
+            except (Exception, asyncio.CancelledError):
                 pass
         try:
             await self.transport.disconnect()
-        except Exception:
+        except (Exception, asyncio.CancelledError):
             pass
 
     def _bf(self) -> bytes:
@@ -427,13 +503,13 @@ class CoyoteLink:
         except Exception:
             pass
 
-    async def _log_interval(self) -> None:
-        """Diagnostic: the connection interval Windows actually gave us, a few seconds after connecting."""
+    async def _log_link(self) -> None:
+        """Diagnostic: the connection parameters Windows actually uses, a few seconds after connecting."""
         await asyncio.sleep(3.0)
-        read = getattr(self.transport, "connection_interval_ms", None)
-        value = read() if read is not None and self.transport.connected else None
-        if value is not None:
-            self.log(f"Bluetooth connection interval: {value:.1f} ms")
+        read = getattr(self.transport, "link_parameters", None)
+        value = read() if read is not None and self.transport.connected else ""
+        if value:
+            self.log(f"Bluetooth link: {value}")
 
     async def _stream(self) -> None:
         loop = asyncio.get_running_loop()

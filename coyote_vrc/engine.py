@@ -113,7 +113,7 @@ class Engine:
 
     # ------------------------------------------------------------------ DPS (see dps.py)
     _DPS_KEYS = ("dps_channel_a", "dps_channel_b", "dps_freq_far_hz", "dps_freq_near_hz", "dps_freq_silent_idle",
-                 "dps_power_min_pct", "dps_power_max_pct", "dps_socket_range_cm", "dps_plug_start_cm", "dps_release_ms",
+                 "dps_power_min_pct", "dps_power_max_pct", "dps_socket_range_cm", "dps_release_ms",
                  "dps_silence_timeout_s", "dps_sockets")
 
     def set_dps_mode(self, mode: str) -> None:

@@ -49,7 +49,7 @@ an intensity ceiling, a latched emergency stop, and an optional watchdog. Detail
 - **Instant send**: a click reaches the device right away instead of waiting for the next 100 ms tick (on by default).
 - Receives VRChat OSC on UDP port 9001: intensity per channel, one frequency for both channels, a zero button per
   channel, and an emergency stop.
-- Manual control window: per-channel sliders, frequency, pulse width, 8 waveform patterns.
+- Manual control window: per-channel sliders, frequency, 8 waveform patterns (every pulse goes out at full width).
 - **Shock trigger** (optional, off by default): a touch on a contact of your avatar (`ShockOsc/_all` by default, and you can
   add more) fires timed shocks. **Each channel has its own random power and its own random duration** (up to 30 s), and the
   numbers are shown in the VRChat chatbox.
@@ -144,7 +144,7 @@ four tabs:
 | Tab | Panel | What it is for |
 |---|---|---|
 | **Coyote settings** | Bluetooth connection | Scan, connect, disconnect, battery, errors, automatic reconnection, **Instant send** |
-| | Channel A / Channel B | Intensity 0–200 (slider, −10/−1/+1/+10, Zero), frequency 1–100 Hz, pulse width 0–100. The ▼ on the slider shows the value actually going out during the ramp-up; the red mark is the ceiling |
+| | Channel A / Channel B | Intensity 0–200 (slider, −10/−1/+1/+10, Zero) and frequency 1–100 Hz. There is no pulse width slider: every pulse goes out at full width (100), the strongest setting. The ▼ on the slider shows the value actually going out during the ramp-up; the red mark is the ceiling |
 | | Patterns | Constant, Breathing, Pulses, Heartbeat, Ramp, Frequency sweep, Random, Staccato; speed, channels and A/B alternation |
 | | Safety limits | A separate intensity ceiling for channel A and for channel B, maximum rise speed, OSC watchdog |
 | **Shock contact** | Shock contact trigger | The on/off switch (always starts off), what the trigger is doing, the last touch, and test buttons (A+B, A, B) |
@@ -160,8 +160,8 @@ four tabs:
 | | AI (Claude Code / MCP) | Turns AI control on/off, AI ceiling, command to register in Claude Code |
 | | Log | Everything that happened (connections, stops, AI actions…) |
 
-Patterns change the **waveform** (Hz and pulse width). The intensity is still the one from the sliders, VRChat or the
-AI.
+Patterns change the **waveform** (Hz and pulse width, starting from the full width). The intensity is still the one
+from the sliders, VRChat or the AI.
 
 ## 4. Connecting to VRChat (OSC)
 
@@ -243,8 +243,8 @@ It is the **Shock contact** tab of the window.
 
 ### DPS penetration (SPS3)
 
-The **DPS penetration** tab uses the distance between your avatar's SPS sockets and **another player's** socket or plug.
-Your own plug and sockets never count.
+The **DPS penetration** tab uses how deep **another player's** plug goes into your avatar's SPS sockets (or, with no
+plug near, how close another player's socket is). Your own plug and sockets never count.
 
 **On the avatar** (VRCFury SPS sockets; SPS3 needs VRCFury 1.15xx or newer and VRChat SDK 3.10.6 or newer): add the
 [Unity package](unity/README.md) to your project and run **Tools → Coyote Panel → Install DPS sensors on selected
@@ -254,19 +254,23 @@ performance rank) that send `CoyoteDPS/<socket>/Sock`, `/Pen` and `/Root` over O
 contacts of SPS3, and of the older SPS/TPS compatibility contacts (SPS3 sends those by default).
 
 **In the program:** the sockets appear in the list the first time something comes near them; tick the channel(s) each one
-drives. A closeness of 0 to 100 % is computed per channel (the closest socket wins):
+drives. A level of 0 to 100 % is computed per channel (the highest socket wins):
 
-- another **socket**: connects within 20 cm (setting), 100 % touching;
-- a **plug**: connects 5 cm before its tip reaches the entrance (setting), 100 % all the way in. The length is measured
-  from the two plug readings. A plug without the "older sockets" compatibility only reports the approach, which then
-  reaches 100 % at the entrance.
+- a **plug** (penetration depth): **0 % when its tip reaches the entrance**, then it rises the deeper it goes, up to
+  100 % all the way in. Before the tip reaches the entrance it is not connected. The plug's length is measured from
+  its two readings while it is still outside. The depth needs the plug's base (`Root`), which SPS3 plugs send by
+  default ("older sockets" compatibility); a plug without it can only be seen going in, so it stays at 0 % inside
+  and the socket list says *depth unknown*. While a plug is near, it alone decides: the other player's own sockets,
+  which usually sit by the plug's base, do not count;
+- another **socket**, with no plug near: connects within 20 cm (setting), 100 % touching (two sockets have no
+  "inside").
 
 Two modes (it always starts **Off**; the panel keeps choosing the values, DPS only changes what is sent):
 
 | Mode | Power | Frequency | Nothing connected |
 |---|---|---|---|
-| **Distance → frequency** | the panel's | 10 Hz (just connected) → 100 Hz (closest), both ends adjustable | the panel's power at the far frequency (or silent, optional) |
-| **Distance → power** | 50 % of the panel's on connecting → 100 % closest, both adjustable | the panel's | silent |
+| **Distance → frequency** | the panel's | 10 Hz at the entrance → 100 Hz all the way in, both ends adjustable | the panel's power at the far frequency (or silent, optional) |
+| **Distance → power** | 50 % of the panel's at the entrance → 100 % all the way in, both adjustable | the panel's | silent |
 
 The ceilings, the rise limit, the zero buttons and STOP ALL apply as usual. If VRChat stops sending (30 s by default) or
 you change avatar, every socket counts as disconnected. **Not yet tried in VRChat with a second player.**
@@ -298,13 +302,14 @@ Start the program with `--simulate` if you do not want the real device to react.
 - **Intensity balance (0 to 255, default 100).** The same `BF` command carries two more settings per channel, which the
   device keeps across power cycles. *Frequency Balance Parameter 2*, the "Pulse intensity balance", is the **Intensity
   balance** slider of the *Extras* tab: at a fixed channel intensity, higher values make low-frequency pulses feel
-  stronger. It is not the **pulse width** of the channel panels, which travels in every 100 ms packet and sets the
-  strength of each pulse directly. Raise it little by little: the same intensity feels stronger at low frequencies.
+  stronger. It is not the **pulse width**, which travels in every 100 ms packet and is always at its maximum (100).
+  Raise it little by little: the same intensity feels stronger at low frequencies.
   (*Frequency Balance Parameter 1*, which affects the throbbing feel of low frequencies, is sent with its default of 160
   and has no slider.)
 - **Instant send** (on by default): a change goes out right away (at most one packet every 30 ms) and the 100 ms rhythm
-  restarts from there; the program also asks Windows 11 for a short Bluetooth connection interval (about 15 ms).
-  Switch it off on the Bluetooth card if the output ever feels irregular: the protocol documents only the 100 ms rhythm.
+  restarts from there. Switch it off on the Bluetooth card if the output ever feels irregular: the protocol documents
+  only the 100 ms rhythm. (Version 1.5.0 also asked Windows for a shorter Bluetooth connection interval, 15 ms; the
+  Coyote then dropped the link every 25–40 seconds, so that request is gone: Windows' own choice, 30 ms, is used.)
 - The Coyote needs a command **every 100 ms**; the program handles that in a separate task, so dragging or freezing
   the window does not interrupt anything.
 
@@ -340,8 +345,8 @@ and 200 for 1 s through the MCP tools only, showing what the app applied. It res
 around nothing), asks for Enter before starting, and zeroes the channel at the end or on Ctrl+C. Use `--channel AB`
 for both channels.
 
-Tools the AI gets: `coyote_status`, `coyote_set_intensity`, `coyote_set_frequency`, `coyote_set_pulse_width`,
-`coyote_list_patterns`, `coyote_set_pattern`, `coyote_stop`.
+Tools the AI gets: `coyote_status`, `coyote_set_intensity`, `coyote_set_frequency`, `coyote_list_patterns`,
+`coyote_set_pattern`, `coyote_stop`. (The pulse width is always 100, so there is no tool for it.)
 
 Rules the AI **cannot** get around:
 
@@ -355,7 +360,7 @@ If you want to use the API directly (other tools): `GET /status`, `GET /patterns
 
 ## 7. Safety (summary)
 
-- Intensities go to **zero** whenever Bluetooth (re)connects and when the program closes.
+- Intensities go to **zero** when Bluetooth connects, when the program closes, and when a dropped link is not back within 20 seconds. (A link that comes back within 20 seconds keeps the levels, rising again with the ramp.)
 - Increasing is gradual (default: 100 per second; 0 → 200 in 2 s). Decreasing is immediate.
 - The emergency stop is **latched**: only the window re-enables it. It works through the button, `Esc`, the VRChat
   `CoyoteStop` parameter and the AI.
@@ -374,7 +379,9 @@ If you want to use the API directly (other tools): `GET /status`, `GET /patterns
 | Symptom | What to do |
 |---|---|
 | "Coyote not found" | Turn the device on, get closer, close the DG-LAB app/other controllers, check that the PC's Bluetooth is on |
-| It connects but I feel nothing | The channel only outputs with intensity > 0 **and** pulse width > 0; check the electrodes and the device's physical knob |
+| The Coyote's light is steady (connected) but the program says "not found" | Something else holds the Coyote: the DG-LAB or XToys phone app, another controller on the PC, or Windows itself when the Coyote is paired in *Settings → Bluetooth & devices* (Windows then reconnects to it on its own and it stops advertising, so *Scan* cannot see it). The program connects straight to the address it saved the first time, which also picks up a Coyote held by Windows; if that address is wrong, *Scan* and *Connect* once. Pairing is not needed: you can remove the Coyote from the Windows Bluetooth list |
+| The connection drops every half a minute or so | Fixed in the version after 1.5.0 (it asked Windows for a connection the Coyote does not keep). The log says *Bluetooth connection lost after N s* and the program reconnects by itself. If the Coyote is back within 20 seconds the power continues where it was (rising again with the ramp); after 20 seconds without it both channels go to zero |
+| It connects but I feel nothing | The channel only outputs with intensity > 0; check the electrodes and the device's physical knob |
 | OSC "receiving" never shows up | Is OSC enabled in VRChat? Is port 9001 free? Does the avatar have the parameters? After adding parameters, use *Options → OSC → Reset Config* in VRChat and re-select the avatar. See [docs/AVATAR_SETUP.md](docs/AVATAR_SETUP.md) |
 | OSC shows packets but nothing changes | Only parameters named exactly `CoyoteA`/`CoyoteB`/`CoyoteFreq`/`CoyoteStop` count (names can be changed in the OSC panel). `CoyoteFreq` must be an **int** parameter |
 | Frequency never changes | `CoyoteFreq` ignores `0` and floats on purpose; send an int between 1 and 100 |

@@ -1,7 +1,10 @@
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
 from coyote_vrc.control import ControlError, ControlForbidden, Controller, channels_from
-from coyote_vrc.settings import Settings
+from coyote_vrc.settings import Settings, load_settings
 
 
 class Clock:
@@ -145,10 +148,40 @@ class IntensityBalance(unittest.TestCase):
     def test_it_does_not_change_the_intensity_or_the_pulse_width(self):
         c, _, _ = make()
         c.set_intensity("A", 40, "gui")
-        c.set_width("A", 70, "gui")
         c.configure(width_balance_a=220)
-        ch = c.snapshot()["channels"]["A"]
-        self.assertEqual((ch["target"], ch["width"]), (40.0, 70.0))
+        self.assertEqual(c.snapshot()["channels"]["A"]["target"], 40.0)
+        self.assertEqual(c.step(0.1).width[0], [100] * 4)
+
+
+class PulseWidthIsFixed(unittest.TestCase):
+    """The pulse width has no control any more (no slider, no AI tool, no setting): every pulse is the strongest."""
+
+    def test_every_packet_carries_full_width_on_both_channels(self):
+        c, _, _ = make()
+        c.set_intensity("AB", 30, "gui")
+        c.set_frequency("B", 10, "gui")
+        for _ in range(5):
+            f = c.step(0.1)
+            self.assertEqual(f.width, ([100] * 4, [100] * 4))
+
+    def test_nothing_can_change_it(self):
+        c, s, _ = make()
+        self.assertFalse(hasattr(c, "set_width"))
+        self.assertFalse(hasattr(s, "default_width"))
+        self.assertNotIn("width", c.snapshot()["channels"]["A"])
+
+    def test_an_old_settings_file_with_a_width_still_loads(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "settings.json"
+            path.write_text(json.dumps({"default_width": 20, "default_freq_hz": 40}), encoding="utf-8")
+            s = load_settings(path)
+            self.assertEqual(s.default_freq_hz, 40.0)
+            self.assertEqual(Controller(s).step(0.1).width[0], [100] * 4)
+
+    def test_patterns_still_shape_the_width_from_the_maximum(self):
+        c, _, _ = make()
+        c.set_pattern("pulse")
+        self.assertEqual(c.step(0.1).width[0], [100] * 4)   # the "on" part of a pulse is full width
 
 
 class AiRules(unittest.TestCase):
@@ -158,7 +191,6 @@ class AiRules(unittest.TestCase):
         for call in (
             lambda: c.set_intensity("A", 10, "ai"),
             lambda: c.set_frequency("A", 10, "ai"),
-            lambda: c.set_width("A", 10, "ai"),
             lambda: c.set_pattern("pulse", source="ai"),
         ):
             with self.assertRaises(ControlForbidden):
@@ -177,12 +209,11 @@ class AiRules(unittest.TestCase):
         c.configure(ai_enabled=True)
         self.assertEqual(c.set_intensity("A", 90, "ai")["applied"], 30.0)
 
-    def test_frequency_and_width_clamped(self):
+    def test_frequency_clamped(self):
         c, _, _ = make()
         c.configure(ai_enabled=True)
         self.assertEqual(c.set_frequency("A", 200, "ai")["applied"], 100.0)   # 200 Hz does not exist in V3
         self.assertEqual(c.set_frequency("A", 0, "ai")["applied"], 1.0)
-        self.assertEqual(c.set_width("A", 500, "ai")["applied"], 100.0)
 
     def test_lowering_cap_clamps_what_ai_set(self):
         c, _, _ = make()

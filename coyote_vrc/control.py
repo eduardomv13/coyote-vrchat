@@ -82,8 +82,13 @@ class ChannelState:
     output: float = 0.0      # after the rise limiter (and the DPS mode / shock)
     rise: float = 0.0        # how much the rise limiter still allows the output to go up
     freq_hz: float = 50.0
-    width: float = 100.0     # pulse width 0..100 ("wave intensity")
     actual: Optional[int] = None  # last intensity reported by the device (B1)
+
+
+# Pulse width ("wave intensity" 0..100 in every B0 packet): always the strongest. It used to have a slider per channel
+# (and an AI tool); the user asked for it to be fixed at 100 to keep the program simple. Patterns still shape it over
+# time, starting from this value.
+PULSE_WIDTH = float(protocol.WIDTH_MAX)
 
 
 @dataclass
@@ -108,10 +113,7 @@ class Controller:
         self.settings = settings
         self._clock = clock
         self._lock = threading.RLock()
-        self.ch = [
-            ChannelState(freq_hz=float(settings.default_freq_hz), width=float(settings.default_width))
-            for _ in range(2)
-        ]
+        self.ch = [ChannelState(freq_hz=float(settings.default_freq_hz)) for _ in range(2)]
         self.last_source = ["", ""]
         self.estopped = False
         self.pattern = patterns.DEFAULT_PATTERN
@@ -211,21 +213,6 @@ class Controller:
                 self.ch[i].freq_hz = applied
             if source == "ai":
                 self.ai_last_action = f"frequency {_names(chans)} = {applied:.0f} Hz"
-        if differs:
-            self.changed()
-        return {"channels": _names(chans), "applied": applied, "clamped": applied != v}
-
-    def set_width(self, ch, width, source: str = "gui") -> dict:
-        chans = channels_from(ch)
-        v = _number(width, "width")
-        with self._lock:
-            self._guard_ai(source)
-            applied = max(0.0, min(float(protocol.WIDTH_MAX), v))
-            differs = any(self.ch[i].width != applied for i in chans)
-            for i in chans:
-                self.ch[i].width = applied
-            if source == "ai":
-                self.ai_last_action = f"pulse width {_names(chans)} = {applied:.0f}"
         if differs:
             self.changed()
         return {"channels": _names(chans), "applied": applied, "clamped": applied != v}
@@ -400,6 +387,30 @@ class Controller:
                 c.actual = None
             self.log("Intensities zeroed for safety on connect")
 
+    def resume_after_drop(self, gap_s: float) -> None:
+        """The Bluetooth link came back soon after a drop (within CoyoteLink.KEEP_LEVELS_S): the requested levels stay.
+        The output starts again from 0 and rises with the ramp; a shock that was running is not resumed."""
+        with self._lock:
+            self._clear_shock_locked()
+            for c in self.ch:
+                c.output = 0.0
+                c.rise = 0.0
+                c.actual = None
+            levels = ", ".join(f"{'AB'[i]} {c.target:.0f}" for i, c in enumerate(self.ch))
+            self.log(f"Bluetooth back after {gap_s:.0f} s: the levels continue ({levels})")
+
+    def zero_after_outage(self, after_s: float) -> None:
+        """No Bluetooth link for longer than CoyoteLink.KEEP_LEVELS_S: the requested levels go to zero, so the device
+        starts from zero when it comes back (as on a new connection)."""
+        with self._lock:
+            self._clear_shock_locked()
+            for c in self.ch:
+                c.target = 0.0
+                c.output = 0.0
+                c.rise = 0.0
+            self.log(f"No Bluetooth for {after_s:.0f} s: intensities zeroed")
+        self.changed()
+
     def configure(self, **kw) -> set:
         """Changes limits at runtime. Returns the keys that actually changed."""
         changed: set = set()
@@ -501,9 +512,9 @@ class Controller:
                     if self.pattern != "const" and i in self.pattern_channels:
                         if self.pattern_alternate and i == 1:
                             t += half
-                        hz, w = patterns.sample(self.pattern, t, base_hz[i], c.width, self._seed[i])
+                        hz, w = patterns.sample(self.pattern, t, base_hz[i], PULSE_WIDTH, self._seed[i])
                     else:
-                        hz, w = base_hz[i], c.width
+                        hz, w = base_hz[i], PULSE_WIDTH
                     hz_l.append(hz)
                     w_l.append(w)
                 fb, wb = protocol.sanitize_slices(hz_l, w_l)
@@ -526,7 +537,6 @@ class Controller:
                         "output": round(c.output, 1),
                         "actual": c.actual,
                         "freq_hz": round(c.freq_hz, 1),
-                        "width": round(c.width, 1),
                         "source": self.last_source[i],
                     }
                     for i, c in enumerate(self.ch)

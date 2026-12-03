@@ -64,7 +64,7 @@ def _staccato(t: float, hz: float, w: float, seed: int) -> Sample:
 PATTERNS: Dict[str, PatternDef] = {
     p.key: p
     for p in (
-        PatternDef("const", "Constant", 1.0, "Fixed frequency and width from the sliders", _const),
+        PatternDef("const", "Constant", 1.0, "Fixed frequency from the slider, full pulse width", _const),
         PatternDef("breathing", "Breathing", 8.0, "Width rises and falls smoothly (8 s per cycle)", _breathing),
         PatternDef("pulse", "Pulses", 1.0, "0.3 s on / 0.7 s off", _pulse),
         PatternDef("heartbeat", "Heartbeat", 1.2, "Two quick beats per cycle", _heartbeat),

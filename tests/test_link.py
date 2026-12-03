@@ -116,10 +116,10 @@ class LinkTests(unittest.IsolatedAsyncioTestCase):
     async def test_waveform_and_frequency_reach_the_wire(self):
         await self.connect()
         self.control.set_frequency("A", 10, "gui")      # 100 ms -> byte 100
-        self.control.set_width("A", 40, "gui")
         self.assertTrue(await until(lambda: self.b0s()[-1][4:8] == bytes([100] * 4)))
         last = self.b0s()[-1]
-        self.assertEqual(last[8:12], bytes([40] * 4))
+        self.assertEqual(last[8:12], bytes([100] * 4))   # pulse width: always the maximum
+        self.assertEqual(last[16:20], bytes([100] * 4))
 
     async def test_ramp_is_gradual(self):
         self.settings.ramp_up_per_s = 200
@@ -193,7 +193,10 @@ class LinkTests(unittest.IsolatedAsyncioTestCase):
         n = len(self.b0s()) - before
         self.assertTrue(8 <= n <= 12, n)
 
-    async def test_drop_then_reconnect_rewrites_bf_and_zeroes(self):
+    def logs(self):
+        return self.control.log_since(0)[1]
+
+    async def test_a_short_drop_keeps_the_level_and_rewrites_bf(self):
         await self.connect()
         self.control.set_intensity("A", 50, "gui")
         self.assertTrue(await until(lambda: self.t.a == 50))
@@ -201,8 +204,85 @@ class LinkTests(unittest.IsolatedAsyncioTestCase):
         self.t.drop()
         self.assertTrue(await until(lambda: self.link.state == "connected" and
                                     sum(1 for w in self.t.writes if w[0] == 0xBF) > bf_before, 4.0))
-        self.assertTrue(await until(lambda: self.t.a == 0))      # reconnected: the device goes back to zero
+        self.assertEqual(self.control.snapshot()["channels"]["A"]["target"], 50.0)   # back within 20 s: it continues
+        self.assertTrue(await until(lambda: self.t.a == 50))
+        self.assertTrue(any("the levels continue (A 50, B 0)" in line for line in self.logs()))
+
+    async def test_after_a_short_drop_the_output_rises_again_with_the_ramp(self):
+        self.settings.ramp_up_per_s = 100
+        await self.connect()
+        self.control.set_intensity("A", 60, "gui")
+        self.assertTrue(await until(lambda: self.t.a == 60, 3.0))
+        n = len(self.t.writes)
+        self.t.drop()
+        self.assertTrue(await until(lambda: len(self.t.writes) > n + 5 and self.t.a == 60, 5.0))
+        abs_a = [w[2] for w in self.t.writes[n:] if w[0] == 0xB0 and (w[1] >> 2) & 3 == protocol.ABS]
+        self.assertTrue(abs_a)
+        self.assertLess(abs_a[0], 60)            # the first packet after the drop restarts low: no jump straight to 60
+
+    async def test_a_drop_longer_than_the_limit_zeroes_the_levels(self):
+        self.link.KEEP_LEVELS_S = 0.4
+        await self.connect()
+        self.control.set_intensity("AB", 40, "gui")
+        self.assertTrue(await until(lambda: self.t.a == 40 and self.t.b == 40))
+        orig, blocked = self.t.connect, {"on": True}
+
+        async def unreachable(*args):
+            if blocked["on"]:
+                raise RuntimeError("Coyote not found")
+            return await orig(*args)
+
+        self.t.connect = unreachable
+        self.t.drop()
+        self.assertTrue(await until(lambda: self.control.snapshot()["channels"]["A"]["target"] == 0.0, 3.0))
+        self.assertEqual(self.control.snapshot()["channels"]["B"]["target"], 0.0)
+        self.assertNotEqual(self.link.state, "connected")             # zeroed while still waiting for the device
+        self.assertTrue(any("No Bluetooth for 0 s: intensities zeroed" in line for line in self.logs()))
+        blocked["on"] = False
+        self.assertTrue(await until(lambda: self.link.state == "connected", 12.0))
+        await asyncio.sleep(0.3)
+        self.assertEqual((self.t.a, self.t.b), (0, 0))
+
+    def bf_count(self):
+        return sum(1 for w in self.t.writes if w[0] == 0xBF)
+
+    async def test_a_failed_attempt_during_a_short_drop_still_keeps_the_level(self):
+        self.link.KEEP_LEVELS_S = 5.0
+        await self.connect()
+        self.control.set_intensity("A", 30, "gui")
+        self.assertTrue(await until(lambda: self.t.a == 30))
+        bf = self.bf_count()
+        self.t.fail_next_connect = True            # the first attempt fails; the next one (about 2 s later) works
+        self.t.drop()
+        self.assertTrue(await until(lambda: self.bf_count() > bf and self.link.state == "connected", 6.0))
+        self.assertEqual(self.control.snapshot()["channels"]["A"]["target"], 30.0)
+        self.assertTrue(await until(lambda: self.t.a == 30))
+
+    async def test_a_shock_is_not_resumed_after_a_drop(self):
+        await self.connect()
+        self.control.start_shock("A", 30, 20)
+        self.assertTrue(await until(lambda: self.t.a == 30))
+        bf = self.bf_count()
+        self.t.drop()
+        self.assertTrue(await until(lambda: self.bf_count() > bf and self.link.state == "connected", 4.0))
+        self.assertFalse(self.control.snapshot()["shock"]["active"])
+        await asyncio.sleep(0.3)
+        self.assertEqual(self.t.a, 0)
+
+    async def test_a_manual_reconnect_starts_from_zero(self):
+        await self.connect()
+        self.control.set_intensity("A", 35, "gui")
+        self.assertTrue(await until(lambda: self.t.a == 35))
+        await self.link.disconnect()
+        await self.connect()
         self.assertEqual(self.control.snapshot()["channels"]["A"]["target"], 0.0)
+
+    async def test_without_auto_reconnect_no_timer_is_left_behind(self):
+        self.settings.auto_reconnect = False
+        await self.connect()
+        self.t.drop()
+        self.assertTrue(await until(lambda: self.link.state == "disconnected", 2.0))
+        self.assertIsNone(self.link._outage_timer)
 
     async def test_no_auto_reconnect(self):
         self.settings.auto_reconnect = False
@@ -233,6 +313,55 @@ class LinkTests(unittest.IsolatedAsyncioTestCase):
         self.t.write = flaky
         self.assertTrue(await until(lambda: "link dropped" in self.link.error, 2.0))
         self.assertTrue(await until(lambda: self.link.state == "connected", 4.0))
+
+    async def test_a_cancelled_connect_from_windows_does_not_stop_reconnecting(self):
+        # bleak raises CancelledError when Windows cancels a Bluetooth operation by itself: a lost link, not a stop
+        orig = self.t.connect
+        calls = {"n": 0}
+
+        async def cancelled_once(*args):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise asyncio.CancelledError()
+            return await orig(*args)
+
+        self.t.connect = cancelled_once
+        await self.link.connect()
+        self.assertTrue(await until(lambda: self.link.state == "connected", 4.0))
+        self.assertEqual(calls["n"], 2)
+        self.assertTrue(any("Windows cancelled a Bluetooth operation" in line for line in self.control.log_since(0)[1]))
+
+    async def test_a_cancelled_write_from_windows_is_a_lost_link(self):
+        await self.connect()
+        orig = self.t.write
+        calls = {"n": 0}
+
+        async def cancelled_third(data):
+            calls["n"] += 1
+            if calls["n"] == 3:
+                raise asyncio.CancelledError()
+            await orig(data)
+
+        self.t.write = cancelled_third
+        self.assertTrue(await until(lambda: "Windows cancelled" in self.link.error, 2.0))
+        self.assertTrue(await until(lambda: self.link.state == "connected", 4.0))
+        self.assertTrue(self.link._want)
+
+    async def test_disconnect_still_stops_a_connection_attempt_that_hangs(self):
+        started = asyncio.Event()
+
+        async def hangs(*args):
+            started.set()
+            await asyncio.Event().wait()
+
+        self.t.connect = hangs
+        await self.link.connect()
+        await asyncio.wait_for(started.wait(), 1.0)
+        t0 = asyncio.get_running_loop().time()
+        await self.link.disconnect()
+        self.assertTrue(await until(lambda: self.link.state == "disconnected", 6.0))
+        self.assertLess(asyncio.get_running_loop().time() - t0, 6.0)
+        self.assertFalse(self.link._want)
 
     async def test_disconnect_leaves_device_at_zero(self):
         await self.connect()

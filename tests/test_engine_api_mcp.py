@@ -82,7 +82,7 @@ class ApiTests(EngineCase):
 
     def test_ai_disabled_refuses_control(self):
         for path, body in (("/intensity", {"channel": "A", "value": 10}), ("/frequency", {"hz": 20}),
-                           ("/width", {"width": 20}), ("/pattern", {"name": "pulse"})):
+                           ("/pattern", {"name": "pulse"})):
             status, payload = self.call("POST", path, body)
             self.assertEqual(status, 403, path)
             self.assertIn("AI", payload["error"])
@@ -95,8 +95,8 @@ class ApiTests(EngineCase):
         self.assertEqual(self.target("A"), 50.0)
         status, r = self.call("POST", "/frequency", {"channel": "B", "hz": 150})
         self.assertEqual((status, r["applied"]), (200, 100.0))
-        status, r = self.call("POST", "/width", {"width": 60})
-        self.assertEqual((status, r["channels"]), (200, "A+B"))
+        status, r = self.call("POST", "/width", {"width": 60})   # the pulse width is fixed at 100: no route any more
+        self.assertEqual(status, 404)
         status, r = self.call("POST", "/pattern", {"name": "heartbeat", "speed": 1.5, "channels": "AB"})
         self.assertEqual((status, r["name"], r["speed"]), (200, "heartbeat", 1.5))
 
@@ -257,10 +257,10 @@ class SettingsTests(unittest.TestCase):
 
     def test_validation_clamps(self):
         s = Settings(max_intensity_a=999, max_intensity_b=-1, width_balance_a=999, width_balance_b=-9, ai_cap=-4,
-                     osc_port=70000, default_width=500, default_freq_hz=999).validate()
+                     osc_port=70000, default_freq_hz=999).validate()
         self.assertEqual((s.max_intensity_a, s.max_intensity_b, s.width_balance_a, s.width_balance_b, s.ai_cap,
-                          s.osc_port, s.default_width, s.default_freq_hz),
-                         (200, 0, 255, 0, 0, 65535, 100, 100.0))
+                          s.osc_port, s.default_freq_hz),
+                         (200, 0, 255, 0, 0, 65535, 100.0))
 
     def test_unknown_keys_ignored(self):
         with tempfile.TemporaryDirectory() as d:
@@ -325,8 +325,9 @@ class McpUnit(unittest.TestCase):
         names = [t["name"] for t in self.req("tools/list")["result"]["tools"]]
         self.assertEqual(len(names), len(set(names)))
         for need in ("coyote_status", "coyote_set_intensity", "coyote_set_frequency",
-                     "coyote_set_pulse_width", "coyote_set_pattern", "coyote_list_patterns", "coyote_stop"):
+                     "coyote_set_pattern", "coyote_list_patterns", "coyote_stop"):
             self.assertIn(need, names)
+        self.assertNotIn("coyote_set_pulse_width", names)   # the pulse width is always 100
         for t in TOOLS:
             self.assertEqual(t["inputSchema"]["type"], "object")
 
@@ -364,7 +365,7 @@ class McpEndToEnd(EngineCase):
         out = [json.loads(x) for x in proc.stdout.splitlines() if x.strip()]
         self.assertEqual([o["id"] for o in out], [1, 2, 3, 4], proc.stderr)
         self.assertEqual(out[0]["result"]["serverInfo"]["name"], "coyote-vrchat")
-        self.assertEqual(len(out[1]["result"]["tools"]), 7)
+        self.assertEqual(len(out[1]["result"]["tools"]), 6)   # 7 until the pulse width tool was removed
         status = json.loads(out[2]["result"]["content"][0]["text"])
         self.assertIn("control", status)
         self.assertFalse(out[2]["result"]["isError"])

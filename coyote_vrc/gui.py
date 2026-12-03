@@ -293,11 +293,7 @@ class ChannelPanel(Card):
         self.lbl_f.pack(fill="x")
         self.s_f = GoldSlider(b, 1, 100, resolution=1, command=self._on_freq)
         self.s_f.pack(fill="x")
-
-        self.lbl_w = make_label(b, "", fg=TEXT)
-        self.lbl_w.pack(fill="x")
-        self.s_w = GoldSlider(b, 0, 100, resolution=1, command=self._on_width)
-        self.s_w.pack(fill="x")
+        # no pulse width slider: every pulse goes out at full width (control.PULSE_WIDTH)
 
         self.lbl_info = make_label(b, "", fg=DIM, font=(FONT, 9))
         self.lbl_info.pack(fill="x", pady=(4, 0))
@@ -307,9 +303,6 @@ class ChannelPanel(Card):
 
     def _on_freq(self, v):
         self.app.do(self.app.engine.control.set_frequency, self.ch, v, "gui")
-
-    def _on_width(self, v):
-        self.app.do(self.app.engine.control.set_width, self.ch, v, "gui")
 
     def _nudge(self, delta):
         current = self.app.engine.control.snapshot()["channels"][self.ch]["target"]
@@ -324,11 +317,9 @@ class ChannelPanel(Card):
         self.s_int.set(ch["target"])
         self.s_int.set_marker(ch["output"] if ch["output"] != ch["target"] else None)
         self.s_f.set(ch["freq_hz"])
-        self.s_w.set(ch["width"])
         set_text(self.lbl_int, f"{ch['target']:.0f}")
         hz = max(1.0, ch["freq_hz"])
         set_text(self.lbl_f, f"Frequency: {ch['freq_hz']:.0f} Hz   (period {1000.0 / hz:.0f} ms)")
-        set_text(self.lbl_w, f"Pulse width: {ch['width']:.0f}")
         info = f"output now: {ch['output']:.0f}"
         if ch["actual"] is not None:
             info += f"  ·  device confirmed: {ch['actual']}"
@@ -759,9 +750,9 @@ class BalanceCard(Card):
                                           release=lambda v, k=key: app.engine.configure(**{k: int(v)}))
             self.sliders[ch].pack(fill="x")
         make_label(b, "Higher values make low-frequency pulses feel stronger at the same intensity (default 100). It is "
-                      "saved in the Coyote itself and applies when you let go of the slider. It is not the pulse width "
-                      "of each channel, which is sent with every pulse. Raise it little by little: the same intensity "
-                      "will feel stronger at low frequencies.",
+                      "saved in the Coyote itself and applies when you let go of the slider. (The pulse width of each "
+                      "pulse is always the maximum.) Raise it little by little: the same intensity will feel stronger "
+                      "at low frequencies.",
                    fg=DIM, font=(FONT, 9), wraplength=330, justify="left").pack(fill="x", pady=(6, 0))
 
     def _label(self, ch, v):
@@ -1132,7 +1123,20 @@ class ChatboxCard(Card):
 
 # ---------------------------------------------------------------------- DPS tab
 def _percent(level):
-    return "not connected" if level is None else f"{level * 100:.0f}% close"
+    return "not connected" if level is None else f"{level * 100:.0f}%"
+
+
+def _socket_text(row):
+    """What one socket of the avatar is doing: a plug in it (how deep), another socket near it, or nothing."""
+    if not row["seen"]:
+        return "no data"
+    if row["plug"] == dps.PLUG_DEPTH:
+        return f"plug in: {row['level'] * 100:.0f}% deep"
+    if row["plug"] == dps.PLUG_NO_BASE:
+        return "plug in: depth unknown"
+    if row["level"] is not None:
+        return f"socket: {row['level'] * 100:.0f}% close"
+    return "not connected"
 
 
 class DpsModeCard(Card):
@@ -1146,9 +1150,9 @@ class DpsModeCard(Card):
         self.v_mode = tk.StringVar(value=dps.MODE_OFF)
         for mode, title, text in (
             (dps.MODE_OFF, "Off", "The panel and the window work as usual."),
-            (dps.MODE_FREQ, "Distance → frequency", "Panel power; closer = higher frequency."),
-            (dps.MODE_POWER, "Distance → power", "Silent until something connects, then rises with closeness up to the "
-                                                 "panel power. Panel frequency."),
+            (dps.MODE_FREQ, "Distance → frequency", "Panel power; the deeper a plug goes, the higher the frequency."),
+            (dps.MODE_POWER, "Distance → power", "Silent until a plug's tip reaches the entrance, then rises the deeper "
+                                                 "it goes, up to the panel power. Panel frequency."),
         ):
             make_radio(b, title, self.v_mode, mode, self._mode).pack(fill="x", pady=(2, 0))
             make_label(b, text, fg=DIM, font=(FONT, 9), wraplength=310, justify="left").pack(fill="x", padx=(22, 0))
@@ -1230,8 +1234,8 @@ class DpsRangeCard(Card):
 class DpsFrequencyCard(DpsRangeCard):
     def __init__(self, parent, app):
         super().__init__(parent, app, "DISTANCE → FREQUENCY", (
-            ("dps_freq_far_hz", 1, 100, 1, lambda v: f"Far (just connected): {v:.0f} Hz"),
-            ("dps_freq_near_hz", 1, 100, 1, lambda v: f"Closest: {v:.0f} Hz"),
+            ("dps_freq_far_hz", 1, 100, 1, lambda v: f"At the entrance: {v:.0f} Hz"),
+            ("dps_freq_near_hz", 1, 100, 1, lambda v: f"All the way in: {v:.0f} Hz"),
         ), "The power stays the one on the panel.")
         self.v_silent = tk.BooleanVar(value=app.engine.settings.dps_freq_silent_idle)
         make_check(self.body, "Silent while nothing is connected", self.v_silent, self._silent).pack(fill="x")
@@ -1248,20 +1252,21 @@ class DpsFrequencyCard(DpsRangeCard):
 class DpsPowerCard(DpsRangeCard):
     def __init__(self, parent, app):
         super().__init__(parent, app, "DISTANCE → POWER", (
-            ("dps_power_min_pct", 0, 100, 1, lambda v: f"On connecting: {v:.0f}% of the panel's power"),
-            ("dps_power_max_pct", 0, 100, 1, lambda v: f"Closest: {v:.0f}% of the panel's power"),
-        ), "Nothing connected = no output. The frequency stays the one on the panel.")
+            ("dps_power_min_pct", 0, 100, 1, lambda v: f"At the entrance: {v:.0f}% of the panel's power"),
+            ("dps_power_max_pct", 0, 100, 1, lambda v: f"All the way in: {v:.0f}% of the panel's power"),
+        ), "Nothing in = no output. The frequency stays the one on the panel.")
 
 
 class DpsDetectionCard(DpsRangeCard):
     def __init__(self, parent, app):
         super().__init__(parent, app, "DETECTION", (
             ("dps_socket_range_cm", 2, 45, 1, lambda v: f"Another socket connects within {v:.0f} cm"),
-            ("dps_plug_start_cm", 0, 30, 1, lambda v: f"A plug connects {v:.0f} cm before the entrance"),
             ("dps_release_ms", 0, 2000, 50, lambda v: f"Keep the value {v:.0f} ms when contact flickers off"),
             ("dps_silence_timeout_s", 0, 120, 5, lambda v: "VRChat silent: keep the connection (off)" if v <= 0
              else f"VRChat silent for {v:.0f} s: nothing connected"),
-        ), "A plug: 0% when it connects, 100% fully in. A socket: 0% at the distance above, 100% touching.")
+        ), "A plug: 0% when its tip reaches the entrance, then up with depth to 100% all the way in. The depth needs "
+           "the plug's base, which SPS3 plugs send by default; a plug without it shows \"depth unknown\" and stays at "
+           "0%. A socket, with no plug near: 0% at the distance above, 100% touching.")
 
 
 class DpsSocketsCard(Card):
@@ -1318,8 +1323,7 @@ class DpsSocketsCard(Card):
             for key in ("a", "b"):
                 if row[key].get() != r[key]:
                     row[key].set(r[key])
-            text = "no data" if not r["seen"] else _percent(r["level"])
-            set_text(row["level"], text, GREEN if r["level"] is not None else DIM)
+            set_text(row["level"], _socket_text(r), GREEN if r["level"] is not None else DIM)
 
 
 class LogCard(Card):

@@ -10,19 +10,23 @@ only OTHER players, as "Proximity" floats (0 = nothing / at the edge, 1 = at the
     CoyoteDPS/<socket>/Root   the base of that plug, a point ("TPS_Pen_Root", sent when the plug keeps SPS3's default
                               "older sockets" compatibility)
 
-From these a "closeness" of 0..1 is computed per socket:
-  * socket to socket: connected within `dps_socket_range_cm`; 0 at that distance, 1 when the two sockets touch;
-  * plug: connected from `dps_plug_start_cm` before the tip reaches the entrance; 0 there, 1 when the plug is all the way
-    in (the length is measured from Pen - Root while the plug is outside and remembered while it is inside). Without Root
-    only the approach can be measured, and it reaches 1 when the tip reaches the entrance.
-The best (highest) socket routed to a channel gives the channel's closeness. Losing contact for less than
+From these a level of 0..1 is computed per socket:
+  * plug (penetration depth): connected when the tip reaches the entrance, which is 0; then it rises with how deep the
+    plug goes, up to 1 when it is all the way in. Depth = plug length - distance from the entrance to the plug's base
+    (Root); the length is measured from Pen - Root while the plug is still outside and remembered while it is inside.
+    A plug that does not send its base (no Root) cannot be measured inside: it stays at 0 once in, never jumping to 1
+    at the entrance. While another player's plug is near, the plug alone decides (their own sockets, which usually sit
+    next to the plug's base, do not count);
+  * socket to socket (no plug near): connected within `dps_socket_range_cm`; 0 at that distance, 1 when the two sockets
+    touch (two sockets have no "inside", so this is the only thing to measure).
+The best (highest) socket routed to a channel gives the channel's level. Losing contact for less than
 `dps_release_ms` keeps the last value (contacts flicker at the edge); longer means "not connected" (None).
 
 Modes (the panel/window values are never changed, only what is sent to the device):
-  * "freq":  the frequency follows the closeness, from `dps_freq_far_hz` to `dps_freq_near_hz`; the power stays the one
-             set on the panel (optionally silent while nothing is connected);
-  * "power": silent while nothing is connected; on connecting `dps_power_min_pct` of the panel's power, rising to
-             `dps_power_max_pct` as it gets closer; the frequency stays the one set on the panel.
+  * "freq":  the frequency follows the level, from `dps_freq_far_hz` to `dps_freq_near_hz`; the power stays the one set
+             on the panel (optionally silent while nothing is connected);
+  * "power": silent while nothing is connected; on connecting (a plug's tip at the entrance) `dps_power_min_pct` of the
+             panel's power, rising to `dps_power_max_pct` all the way in; the frequency stays the one set on the panel.
 """
 from __future__ import annotations
 
@@ -61,41 +65,45 @@ def _distance(value: float) -> float:
 
 
 def _ramp(inside: float, span: float) -> float:
-    """0 at the connection distance, 1 at the closest; `inside` = how far past the connection point (m)."""
+    """0 at the connection point, 1 at the far end of `span`; `inside` = how far past the connection point (m)."""
     if span <= 0:
         return 1.0
     return max(0.0, min(1.0, inside / span))
 
 
-def socket_closeness(pen: float, root: float, sock: float, length: Optional[float], socket_range_m: float,
-                     plug_start_m: float) -> tuple:
-    """-> (closeness 0..1 or None when not connected, the plug length to remember or None)."""
-    levels = []
+PLUG_DEPTH, PLUG_NO_BASE = "depth", "no-base"
+
+
+def plug_state(pen: float, root: float) -> Optional[str]:
+    """Whether another player's plug is in the socket (its tip past the entrance): PLUG_DEPTH when its depth can be
+    measured, PLUG_NO_BASE when it does not send its base (Root), None when no plug is in."""
+    if pen < _TOUCHING:
+        return None
+    return PLUG_DEPTH if root > _DETECTED else PLUG_NO_BASE
+
+
+def socket_closeness(pen: float, root: float, sock: float, length: Optional[float], socket_range_m: float) -> tuple:
+    """-> (level 0..1 or None when not connected, the plug length to remember or None). See the module docstring."""
     memory = length
-    if pen > _DETECTED:
-        if root > _DETECTED:
-            base = _distance(root)
-            if pen < _TOUCHING:                      # outside the sphere: Pen - Root measures the length exactly
-                measured = (pen - root) * SENSOR_RADIUS_M
-                if measured > 0.02:
-                    memory = measured
-            plug = memory if memory is not None else DEFAULT_PLUG_LENGTH_M
-            if pen >= _TOUCHING:
-                plug = max(plug, base)               # saturated: the base is within one length of the socket
-            reach = plug + plug_start_m
-            if base <= reach:
-                levels.append(_ramp(reach - base, reach))
-        else:
-            gap = _distance(pen)
-            if gap <= plug_start_m:
-                levels.append(_ramp(plug_start_m - gap, plug_start_m))
-    else:
-        memory = None
+    if pen > _DETECTED:                              # another player's plug is near: it alone decides
+        base = _distance(root) if root > _DETECTED else None   # entrance -> the plug's base
+        if base is not None and pen < _TOUCHING:     # outside the sphere: Pen - Root measures the length exactly
+            measured = (pen - root) * SENSOR_RADIUS_M
+            if measured > 0.02:
+                memory = measured
+        state = plug_state(pen, root)
+        if state is None:                            # still outside: not connected yet
+            return None, memory
+        if state == PLUG_NO_BASE:                    # in, but how deep cannot be measured
+            return 0.0, memory
+        plug = memory if memory is not None else DEFAULT_PLUG_LENGTH_M
+        plug = max(plug, base)                       # saturated: the base is within one length of the entrance
+        return _ramp(plug - base, plug), memory      # tip at the entrance = 0, base at the entrance = 1
     if sock > _DETECTED:
         gap = _distance(sock)
         if gap <= socket_range_m:
-            levels.append(_ramp(socket_range_m - gap, socket_range_m))
-    return (max(levels) if levels else None), memory
+            return _ramp(socket_range_m - gap, socket_range_m), None
+    return None, None
 
 
 def apply_mode(mode: str, settings: Settings, level: Optional[float], panel_target: float, panel_hz: float) -> tuple:
@@ -178,7 +186,7 @@ class DpsTracker:
             return None
         s = self.settings
         level, length = socket_closeness(r["Pen"], r["Root"], r["Sock"], self._length.get(socket),
-                                         s.dps_socket_range_cm / 100.0, s.dps_plug_start_cm / 100.0)
+                                         s.dps_socket_range_cm / 100.0)
         if length is None:
             self._length.pop(socket, None)
         else:
@@ -207,11 +215,12 @@ class DpsTracker:
             return None
 
     def status(self) -> list:
-        """One row per known socket: name, routing, raw readings and closeness (for the window)."""
+        """One row per known socket: name, routing, raw readings, level and whether a plug is in it (for the window)."""
         with self._lock:
             rows = []
             for e in self.settings.dps_sockets:
                 r = self._raw.get(e["name"])
                 rows.append({"name": e["name"], "a": e["a"], "b": e["b"], "seen": r is not None,
-                             "raw": dict(r) if r else None, "level": self._level_locked(e["name"])})
+                             "raw": dict(r) if r else None, "level": self._level_locked(e["name"]),
+                             "plug": plug_state(r["Pen"], r["Root"]) if r else None})
             return rows

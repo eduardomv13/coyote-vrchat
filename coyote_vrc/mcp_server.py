@@ -27,8 +27,9 @@ _CHANNEL = {
 TOOLS = [
     {
         "name": "coyote_status",
-        "description": "Current Coyote state: Bluetooth connection, intensities (requested and actual), frequency, width, "
-                       "pattern, limits (including the AI ceiling) and whether AI control is enabled.",
+        "description": "Current Coyote state: Bluetooth connection, intensities (requested and actual), frequency, "
+                       "pattern, limits (including the AI ceiling) and whether AI control is enabled. The pulse width "
+                       "is always the maximum (100) and cannot be changed.",
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
@@ -49,15 +50,6 @@ TOOLS = [
             "type": "object",
             "properties": {"channel": _CHANNEL, "hz": {"type": "number", "minimum": 1, "maximum": 100}},
             "required": ["hz"],
-        },
-    },
-    {
-        "name": "coyote_set_pulse_width",
-        "description": "Sets the pulse width (0–100): the larger it is, the stronger the sensation at the same intensity.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {"channel": _CHANNEL, "width": {"type": "number", "minimum": 0, "maximum": 100}},
-            "required": ["width"],
         },
     },
     {
@@ -93,7 +85,6 @@ _ROUTES = {
     "coyote_list_patterns": ("GET", "/patterns"),
     "coyote_set_intensity": ("POST", "/intensity"),
     "coyote_set_frequency": ("POST", "/frequency"),
-    "coyote_set_pulse_width": ("POST", "/width"),
     "coyote_set_pattern": ("POST", "/pattern"),
     "coyote_stop": ("POST", "/stop"),
 }

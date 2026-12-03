@@ -311,17 +311,24 @@ class GuiSmoke(unittest.TestCase):
         self.assertEqual(self.app.panel_b.s_int.value, 100.0)
         self.assertEqual(self.app.panel_b.lbl_int.cget("text"), "100")
 
-    def test_frequency_and_width_sliders(self):
-        self.refresh()                                # the first refresh puts the sliders at the real values (50 Hz, 100)
+    def test_frequency_slider(self):
+        self.refresh()                                # the first refresh puts the slider at the real value (50 Hz)
         self.app.panel_a.s_f._press(click(12))        # extremo esquerdo -> 1 Hz
         self.app.panel_a.s_f._up(click(12))
         self.assertEqual(self.snap()["channels"]["A"]["freq_hz"], 1.0)
         self.app.panel_a.s_f._press(click(9999))      # far right -> 100 Hz (the Coyote 3.0 limit)
         self.assertEqual(self.snap()["channels"]["A"]["freq_hz"], 100.0)
-        self.app.panel_b.s_w._press(click(12))
-        self.assertEqual(self.snap()["channels"]["B"]["width"], 0.0)
         self.refresh()
         self.assertIn("100 Hz", self.app.panel_a.lbl_f.cget("text"))
+
+    def test_no_pulse_width_slider(self):
+        self.refresh()
+        for panel in (self.app.panel_a, self.app.panel_b):
+            own = vars(panel)                          # (hasattr is always True on the fake tkinter widgets)
+            self.assertNotIn("s_w", own)
+            self.assertNotIn("lbl_w", own)
+            sliders = [w for w in own.values() if isinstance(w, gui.GoldSlider)]
+            self.assertEqual(len(sliders), 2)          # intensity and frequency only
 
     def test_nudge_and_zero_buttons(self):
         self.app.panel_a._nudge(10)
@@ -658,13 +665,23 @@ class GuiSmoke(unittest.TestCase):
         self.sensor("Handjob_Left", "Sock", 0.9)           # 5 cm away, inside the 20 cm range
         self.refresh()
         row = self.app.dps_sockets.rows["Handjob_Left"]
-        self.assertIn("75% close", row["level"].cget("text"))
+        self.assertIn("socket: 75% close", row["level"].cget("text"))
         row["b"].set(False)
         self.app.dps_sockets._route("Handjob_Left")
         self.assertEqual(self.engine.settings.dps_sockets, [{"name": "Handjob_Left", "a": True, "b": False}])
         self.app.dps_sockets._forget("Handjob_Left")
         self.refresh()
         self.assertEqual(self.app.dps_sockets.rows, {})
+        self.assertEqual(self.app._refresh_errors, 0)
+
+    def test_dps_a_plug_shows_how_deep_it_is(self):
+        self.sensor("Anal", "Pen", 1.0)                 # the tip is past the entrance
+        self.sensor("Anal", "Root", 0.8)                # its base 10 cm away: half of a 20 cm plug is in
+        self.refresh()
+        self.assertIn("plug in: 50% deep", self.app.dps_sockets.rows["Anal"]["level"].cget("text"))
+        self.sensor("Anal", "Root", 0.0)                # a plug that does not send its base
+        self.refresh()
+        self.assertIn("depth unknown", self.app.dps_sockets.rows["Anal"]["level"].cget("text"))
         self.assertEqual(self.app._refresh_errors, 0)
 
     def test_dps_channel_line_shows_what_would_be_sent(self):
@@ -675,7 +692,7 @@ class GuiSmoke(unittest.TestCase):
         self.assertIn("not connected  →  power 0 (panel 80)", self.app.dps_mode.lbl["A"].cget("text"))
         self.sensor("Pussy", "Sock", 1.0)                     # touching
         self.refresh()
-        self.assertIn("100% close  →  power 80 (panel 80)", self.app.dps_mode.lbl["A"].cget("text"))
+        self.assertIn("100%  →  power 80 (panel 80)", self.app.dps_mode.lbl["A"].cget("text"))
         self.app.dps_mode.v_b.set(False)
         self.app.dps_mode._channels()
         self.refresh()

@@ -59,8 +59,6 @@ class ApiServer:
                 return c.set_intensity(body.get("channel", "AB"), body.get("value"), "ai")
             if path == "/frequency":
                 return c.set_frequency(body.get("channel", "AB"), body.get("hz"), "ai")
-            if path == "/width":
-                return c.set_width(body.get("channel", "AB"), body.get("width"), "ai")
             if path == "/pattern":
                 return c.set_pattern(body.get("name"), body.get("speed"), body.get("channels"),
                                      body.get("alternate"), "ai")

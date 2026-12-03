@@ -6,7 +6,46 @@ Unity (`unity/`) has its own version number, listed in [its changelog](unity/io.
 
 ## Unreleased
 
-Build and automation only (the program is the same as 1.5.0), from
+### Changed: DPS follows the penetration depth
+
+- A plug now starts at **0 % when its tip reaches the entrance** and rises the deeper it goes, up to 100 % all the
+  way in (it used to reach 100 % around the moment it met the socket). Before the tip reaches the entrance it is not
+  connected (silent in *Distance → power*). The setting *A plug connects N cm before the entrance* is gone.
+- While another player's plug is near, it alone decides: their own sockets, which usually sit by the plug's base, no
+  longer push the level up. Socket to socket (no plug near) still goes by distance, 100 % touching.
+- The depth needs the plug's base (`TPS_Pen_Root`, sent by SPS3 plugs by default). A plug without it stays at 0 %
+  once in, and the socket list says *plug in: depth unknown*; with it, the list says *plug in: N % deep*.
+
+### Changed: no pulse width sliders
+
+- The *Pulse width* sliders under Channel A and Channel B are gone: every pulse now goes out at full width (100), the
+  strongest setting and the default. The AI tool `coyote_set_pulse_width`, the API route
+  `/width` and the `default_width` setting went with them (an old `settings.json` that still has it loads fine).
+  Patterns still shape the width over time, starting from the full width.
+
+### Fixed: the Coyote disconnected after about 30 seconds and never came back
+
+- 1.5.0 asked Windows for its *throughput optimized* Bluetooth parameters (15 ms interval, 2 s supervision timeout) to
+  shorten the delay. With them the Coyote dropped the link every 25–40 seconds (measured: 37, 26, 26 s). That request
+  is gone; with the parameters Windows picks by itself (30 ms, 4 s) the link holds. Instant send is unchanged.
+- A dropped link now comes back. When the Coyote is paired in the Windows Bluetooth settings, Windows reconnects to
+  it on its own right after a drop (its light stays steady), so it stops advertising and a scan never finds it: the
+  program said "not found" forever. It now connects straight to the saved address first (no scan), which joins the
+  link Windows holds, and only scans by name when that fails.
+- After a lost link the old connection is fully released (1.5.0 left its GATT objects open).
+- The program no longer gives up after a drop. When Windows cancels a Bluetooth operation on its own (the link drops
+  while it is running), bleak reports it as a cancellation, and 1.5.0 took that for the *Disconnect* button: it stopped
+  trying and showed *Disconnected* with no error. It now counts as a lost link and the program keeps reconnecting.
+- **A short drop no longer resets the power.** If the Coyote is back within 20 seconds, the levels that were asked for
+  continue: the output starts again from 0 and rises with the ramp (*Max rise*). If the Coyote is not back after 20
+  seconds, both channels go to zero at that moment, so it starts from zero when it returns. A shock that was running
+  is not resumed, and connecting by hand (*Connect*, or opening the program) still starts from zero.
+- The log says how long a connection lasted (*Bluetooth connection lost after N s*) and the link parameters Windows
+  uses (*Bluetooth link: interval 30.0 ms, supervision timeout 4.0 s*).
+
+### Build and automation
+
+Build and automation only, from
 [pull request #1](https://github.com/eduardomv13/coyote-vrchat/pull/1) by Mati1060:
 
 - Every push to `main` and every pull request now builds the `.exe`, downloadable as an artifact of the run.
