@@ -4,7 +4,7 @@ Every version has a number and its own [GitHub release](https://github.com/eduar
 `vMAJOR.MINOR.PATCH`). Old releases are never removed or replaced: a new version is a new release. The in-game panel for
 Unity (`unity/`) has its own version number, listed in [its changelog](unity/io.github.eduardomv13.coyote-panel/CHANGELOG.md).
 
-## Unreleased
+## 1.7.0 (2026-12-13)
 
 ### Changed: a dropped link is recovered much faster, and the power goes on where it was
 
@@ -18,6 +18,8 @@ Unity (`unity/`) has its own version number, listed in [its changelog](unity/io.
 - While reconnecting, the window says how long the link has been gone and for how long the power is still kept, and
   stays on *Reconnecting…* instead of flickering to *Connecting…*. The log no longer repeats the error on every try.
 - Nothing can play while the link is down: the Coyote only plays what it receives every 100 ms.
+
+433 automated tests (417 in 1.6.0).
 
 ## 1.6.0 (2026-12-02)
 
