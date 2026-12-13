@@ -8,7 +8,8 @@ Safety rules implemented in this module:
   * Rise limit (`ramp_up_per_s`): intensity rises at most X units/s; lowering is immediate. (A step that was not used up
     can be spent at once, up to a tenth of a second's worth, so the first step after a click goes out without waiting.)
   * LATCHED emergency stop: zeroes everything and ignores new commands until re-enabled from the GUI.
-  * On (re)connect, intensities start at zero.
+  * On connect, intensities start at zero. A dropped link that is back within `keep_levels_s` carries on where it was;
+    a longer outage zeroes them.
   * Optional watchdog: zeroes OSC-driven channels if VRChat goes silent.
   * A timed shock (the contact trigger) is only a temporary MINIMUM level, with its own level and its own end time for
     each channel: it never lowers what the window/VRChat/AI ask for, lasts at most 30 s, follows the ceiling and the rise
@@ -388,27 +389,34 @@ class Controller:
             self.log("Intensities zeroed for safety on connect")
 
     def resume_after_drop(self, gap_s: float) -> None:
-        """The Bluetooth link came back soon after a drop (within CoyoteLink.KEEP_LEVELS_S): the requested levels stay.
-        The output starts again from 0 and rises with the ramp; a shock that was running is not resumed."""
+        """The Bluetooth link came back soon after a drop (within Settings.keep_levels_s): carry on where it was. The
+        requested levels stay, and a shock that is still within its time gets the rest of it. The output starts again from 0
+        and rises with the ramp."""
         with self._lock:
-            self._clear_shock_locked()
+            now = self._clock()
+            self._expire_shock(now)
             for c in self.ch:
                 c.output = 0.0
                 c.rise = 0.0
                 c.actual = None
             levels = ", ".join(f"{'AB'[i]} {c.target:.0f}" for i, c in enumerate(self.ch))
-            self.log(f"Bluetooth back after {gap_s:.0f} s: the levels continue ({levels})")
+            shocks = "".join(f"; shock on {'AB'[i]} has {self.shock_until[i] - now:.0f} s left"
+                             for i in (0, 1) if self._channel_shocking(i, now))
+            self.log(f"Bluetooth back after {gap_s:.0f} s: the levels continue ({levels}){shocks}")
 
     def zero_after_outage(self, after_s: float) -> None:
-        """No Bluetooth link for longer than CoyoteLink.KEEP_LEVELS_S: the requested levels go to zero, so the device
-        starts from zero when it comes back (as on a new connection)."""
+        """No Bluetooth link for longer than Settings.keep_levels_s: the requested levels go to zero, so the device starts
+        from zero when it comes back (as on a new connection)."""
         with self._lock:
             self._clear_shock_locked()
             for c in self.ch:
                 c.target = 0.0
                 c.output = 0.0
                 c.rise = 0.0
-            self.log(f"No Bluetooth for {after_s:.0f} s: intensities zeroed")
+            if after_s > 0:
+                self.log(f"No Bluetooth for {after_s:.0f} s: intensities zeroed")
+            else:
+                self.log("Bluetooth link lost: intensities zeroed")
         self.changed()
 
     def configure(self, **kw) -> set:

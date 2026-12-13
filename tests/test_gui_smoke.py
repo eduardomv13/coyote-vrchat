@@ -19,7 +19,7 @@ from pathlib import Path
 from coyote_vrc.ble import SimulatedTransport
 from coyote_vrc.control import ControlError
 from coyote_vrc.engine import Engine
-from coyote_vrc.settings import Settings
+from coyote_vrc.settings import Settings, load_settings
 
 # ---------------------------------------------------------------------------- tkinter falso
 
@@ -1093,6 +1093,32 @@ class GuiSmoke(unittest.TestCase):
         self.app.bt.v_auto.set(False)
         self.app.bt._auto()
         self.assertFalse(self.engine.settings.auto_reconnect)
+        self.refresh()
+        self.assertFalse(self.app.bt.s_keep.enabled)   # nothing to carry on with when it does not reconnect
+
+    def test_time_to_keep_the_power_through_a_drop(self):
+        bt = self.app.bt
+        self.refresh()
+        self.assertEqual(bt.lbl_keep.cget("text"), "After a drop, carry on if back within 60 s")
+        bt._keep_apply(180.0)
+        self.assertEqual(self.engine.settings.keep_levels_s, 180)
+        self.assertEqual(load_settings(self.engine.settings_path).keep_levels_s, 180)
+        bt._keep_apply(0.0)
+        self.refresh()
+        self.assertEqual(bt.lbl_keep.cget("text"), "After a drop, start again from zero")
+
+    def test_a_drop_being_recovered_is_shown(self):
+        link = self.engine.link
+        link.state, link._want, link._lost_at = "reconnecting", True, time.monotonic() - 5
+        self.engine.set_shock_enabled(True)
+        self.refresh()
+        self.assertIn("Link lost 5 s ago: power kept for 55 s more", self.app.bt.lbl_detail.cget("text"))
+        self.assertEqual(self.app.chip_shock.text.cget("text"), "Shock trigger: armed")
+        self.assertIn("reconnecting", self.app.shock.lbl_state.cget("text"))
+        link._lost_at = time.monotonic() - 75
+        self.refresh()
+        self.assertIn("power at zero", self.app.bt.lbl_detail.cget("text"))
+        self.assertEqual(self.app.chip_shock.text.cget("text"), "Shock trigger: chatbox only")
 
     # ---- log and shutdown
     def test_log_lines_reach_the_log_box(self):

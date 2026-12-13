@@ -87,11 +87,15 @@ class BleakTransport:
         return out
 
     async def connect(self, address: Optional[str], on_disconnect: Callable[[], None],
-                      on_notify: Callable[[bytes], None]) -> dict:
+                      on_notify: Callable[[bytes], None], scan: bool = True) -> dict:
+        """`scan=False` only tries the saved address: the quick way back to a Coyote whose link has just dropped."""
         bleak = self._bleak()
         self.direct_error = ""
         name = protocol.DEVICE_NAME
         client = await self._connect_direct(bleak, address, on_disconnect) if address else None
+        if client is None and address and not scan:
+            raise RuntimeError(f"the Coyote at {address} did not answer"
+                               + (f" ({self.direct_error})" if self.direct_error else ""))
         if client is None:  # no saved address, or the direct connection failed: search by the Coyote 3.0 name
             device = await bleak.BleakScanner.find_device_by_filter(
                 lambda d, adv: (d.name or adv.local_name or "").strip() == protocol.DEVICE_NAME,
@@ -193,6 +197,8 @@ class SimulatedTransport:
         self.b = 0
         self.soft = [200, 200]
         self.fail_next_connect = False
+        self.out_of_range = False   # True: every connection attempt fails, like a Coyote the PC cannot hear
+        self.attempts: list[bool] = []   # one entry per connection attempt: was it allowed to scan?
         self.battery = 87
         self._on_disc: Optional[Callable[[], None]] = None
         self._on_notify: Optional[Callable[[bytes], None]] = None
@@ -200,8 +206,11 @@ class SimulatedTransport:
     async def discover(self, timeout: float = 6.0) -> list[dict]:
         return [{"name": protocol.DEVICE_NAME, "address": "SIM:00:00:00", "rssi": -40}]
 
-    async def connect(self, address, on_disconnect, on_notify) -> dict:
+    async def connect(self, address, on_disconnect, on_notify, scan: bool = True) -> dict:
         await asyncio.sleep(0)
+        self.attempts.append(scan)
+        if self.out_of_range:
+            raise RuntimeError("simulated: out of range")
         if self.fail_next_connect:
             self.fail_next_connect = False
             raise RuntimeError("simulated connection failure")
@@ -308,7 +317,16 @@ class IntensitySync:
 class CoyoteLink:
     PERIOD = 0.1    # the protocol requires a B0 every 100 ms
     MIN_GAP = 0.03  # a packet sent early because something changed never follows the previous one sooner than this
-    KEEP_LEVELS_S = 20.0   # a link that comes back within this keeps the requested levels; a longer outage zeroes them
+    # Getting a dropped link back. The Coyote only plays what it receives every 100 ms, so every second without the link is a
+    # second without output: the saved address is tried again at once, then after short pauses (not the up-to-10 s back-off
+    # of a Coyote that was never there) for FAST_RETRY_S. A try on the address keeps listening for 10 s and picks the
+    # Coyote up the moment it is reachable (measured: back 6.5 s into a try). A scan by name costs 10 more seconds of not
+    # listening to that address, so only every SCAN_EVERY-th try does one.
+    FAST_RETRY_S = 300.0
+    FAST_RETRY_PAUSE = 0.5       # before the second try; doubles up to the maximum below
+    FAST_RETRY_MAX_PAUSE = 2.0
+    SCAN_EVERY = 6
+    STILL_TRYING_LOG_S = 30.0    # how often the log repeats that it is still reconnecting
 
     def __init__(self, control: Controller, settings: Settings, transport, log: Optional[Callable[[str], None]] = None):
         self.control = control
@@ -329,6 +347,7 @@ class CoyoteLink:
         self._battery_task: Optional[asyncio.Task] = None
         self._interval_task: Optional[asyncio.Task] = None
         self._outage_timer: Optional[asyncio.TimerHandle] = None   # zeroes the levels if a drop lasts too long
+        self._lost_at: Optional[float] = None   # time.monotonic() when an established link dropped, until it is back
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._wake = asyncio.Event()
         control.on_change = self.changed   # every change of the desired output sends the next packet right away
@@ -364,10 +383,20 @@ class CoyoteLink:
         if self.settings.fast_send and self.state == "connected":
             self.poke()
 
+    @property
+    def holding(self) -> bool:
+        """True while a dropped link is still within the time the levels are kept (Settings.keep_levels_s): what is asked
+        for now is what the Coyote gets when the link is back."""
+        lost = self._lost_at
+        return self._want and lost is not None and time.monotonic() - lost < self.settings.keep_levels_s
+
     def status(self) -> dict:
+        lost = self._lost_at
         return {
             "state": self.state, "connected": self.state == "connected", "name": self.name,
             "address": self.address, "battery": self.battery, "error": self.error, "writes": self.n_writes,
+            "holding": self.holding,
+            "lost_for_s": None if lost is None else round(time.monotonic() - lost, 1),
         }
 
     # ---------------------------------------------------------------- internals
@@ -387,16 +416,20 @@ class CoyoteLink:
 
     async def _supervisor(self, address: Optional[str]) -> None:
         backoff = 1.0
-        loop = asyncio.get_running_loop()
-        lost_at: Optional[float] = None   # when an established link dropped (None: a first or manual connection)
+        attempt = 0       # tries made since an established link dropped
+        told_at = 0.0     # when the log last reported a failed try
+        self._lost_at = None
         try:
             while self._want:
                 connected = False
+                recovering = self._lost_at is not None
                 try:
                     target = address or self.settings.device_address or None
-                    self._set_state("connecting" if target else "searching")
+                    # a recovery shows "Reconnecting…" all the way through, not a new "Connecting…" on every try
+                    self._set_state("reconnecting" if recovering else "connecting" if target else "searching")
                     self._lost = False
-                    info = await self.transport.connect(target, self._on_disc, self._on_notify)
+                    scan = not recovering or not target or attempt % self.SCAN_EVERY == self.SCAN_EVERY - 1
+                    info = await self.transport.connect(target, self._on_disc, self._on_notify, scan)
                     backoff = 1.0
                     self.name, self.address, self.error = info.get("name", ""), info.get("address", ""), ""
                     if self.address:
@@ -404,12 +437,12 @@ class CoyoteLink:
                     self.sync.reset()
                     self.bf_dirty = True
                     self._cancel_outage_timer()
-                    gap = loop.time() - lost_at if lost_at is not None else None
-                    if gap is not None and gap <= self.KEEP_LEVELS_S:
-                        self.control.resume_after_drop(gap)    # a short drop: the levels continue
+                    gap = time.monotonic() - self._lost_at if recovering else None
+                    if gap is not None and gap < self.settings.keep_levels_s:
+                        self.control.resume_after_drop(gap)    # a short drop: carry on where it was
                     else:
-                        self.control.reset_on_connect()        # first connection, or a drop longer than 20 s
-                    lost_at = None
+                        self.control.reset_on_connect()        # first connection, or a drop longer than the limit
+                    self._lost_at = None
                     connected = True
                     self._set_state("connected")
                     self.log(f"Connected to {self.name} ({self.address})")
@@ -425,33 +458,58 @@ class CoyoteLink:
                     # Nobody cancelled this task: bleak raises CancelledError when Windows itself cancels a Bluetooth
                     # operation (the link dropped while it was running). That is a lost link, not a stop: keep trying.
                     self.error = "Windows cancelled a Bluetooth operation (the link was lost)"
-                    self.log(f"Bluetooth error: {self.error}")
+                    told_at = self._log_failure(told_at)
                 except Exception as exc:
                     self.error = f"{type(exc).__name__}: {exc}"
-                    self.log(f"Bluetooth error: {self.error}")
+                    told_at = self._log_failure(told_at)
                 finally:
                     if connected and self._want and self.settings.auto_reconnect:
-                        lost_at = loop.time()   # the levels are kept if the link is back within KEEP_LEVELS_S
+                        self._lost_at, attempt, told_at = time.monotonic(), 0, 0.0
+                        self._set_state("reconnecting")
                         self._arm_outage_timer()
+                        keep = self.settings.keep_levels_s
+                        self.log("Reconnecting" + (f"; the levels are kept for {keep} s" if keep else ""))
+                    elif recovering:
+                        attempt += 1
                     await self._goodbye()
+                    if connected:
+                        self.control.set_actual(None, None)   # what the device last confirmed says nothing about it now
                 if not self._want or not self.settings.auto_reconnect:
                     break
                 self._set_state("reconnecting")
-                try:
-                    await asyncio.wait_for(self._wake.wait(), timeout=backoff)
-                except asyncio.TimeoutError:
-                    pass
-                self._wake.clear()
-                backoff = min(backoff * 2, 10.0)
+                if self._lost_at is not None and time.monotonic() - self._lost_at < self.FAST_RETRY_S:
+                    pause = min(self.FAST_RETRY_PAUSE * 2 ** min(attempt - 1, 8), self.FAST_RETRY_MAX_PAUSE) if attempt else 0.0
+                else:
+                    pause, backoff = backoff, min(backoff * 2, 10.0)
+                self._wake.clear()   # the drop itself left it set; from here only Disconnect, STOP and the like cut the pause
+                if pause > 0:
+                    try:
+                        await asyncio.wait_for(self._wake.wait(), timeout=pause)
+                    except asyncio.TimeoutError:
+                        pass
         finally:
             self._cancel_outage_timer()
             self._want = False
+            self._lost_at = None
             self._set_state("disconnected")
             self.log("Bluetooth disconnected")
 
-    def _arm_outage_timer(self) -> None:
+    def _log_failure(self, told_at: float) -> float:
+        """Logs a failed try. While a dropped link is being recovered the tries are seconds apart, so after the first one the
+        log only says now and then that it is still at it. Returns when it last wrote."""
+        now = time.monotonic()
+        if self._lost_at is None or not told_at:
+            self.log(f"Bluetooth error: {self.error}")
+        elif now - told_at < self.STILL_TRYING_LOG_S:
+            return told_at
+        else:
+            self.log(f"Still reconnecting after {now - self._lost_at:.0f} s: {self.error}")
+        return now
+
+    def _arm_outage_timer(self, seconds: Optional[float] = None) -> None:
         self._cancel_outage_timer()
-        self._outage_timer = asyncio.get_running_loop().call_later(self.KEEP_LEVELS_S, self._outage_too_long)
+        wait = self.settings.keep_levels_s if seconds is None else seconds
+        self._outage_timer = asyncio.get_running_loop().call_later(wait, self._outage_too_long)
 
     def _cancel_outage_timer(self) -> None:
         timer, self._outage_timer = self._outage_timer, None
@@ -459,10 +517,15 @@ class CoyoteLink:
             timer.cancel()
 
     def _outage_too_long(self) -> None:
-        """KEEP_LEVELS_S passed without the link coming back: zero the levels now (the window shows it at once)."""
+        """The time the levels are kept passed without the link coming back: zero them now (the window shows it at once)."""
         self._outage_timer = None
-        if self.state != "connected":
-            self.control.zero_after_outage(self.KEEP_LEVELS_S)
+        if self.state == "connected" or self._lost_at is None:
+            return
+        left = self._lost_at + self.settings.keep_levels_s - time.monotonic()
+        if left > 0.05:   # the limit was raised during the drop
+            self._arm_outage_timer(left)
+        else:
+            self.control.zero_after_outage(self.settings.keep_levels_s)
 
     def _stop_requested(self) -> bool:
         """True when this task really is being stopped (Disconnect, program exit), as opposed to a CancelledError

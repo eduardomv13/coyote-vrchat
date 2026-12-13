@@ -4,6 +4,21 @@ Every version has a number and its own [GitHub release](https://github.com/eduar
 `vMAJOR.MINOR.PATCH`). Old releases are never removed or replaced: a new version is a new release. The in-game panel for
 Unity (`unity/`) has its own version number, listed in [its changelog](unity/io.github.eduardomv13.coyote-panel/CHANGELOG.md).
 
+## Unreleased
+
+### Changed: a dropped link is recovered much faster, and the power goes on where it was
+
+- After a drop the saved address is tried again **at once**, then after pauses of 0.5 to 2 seconds for five minutes
+  (before, the pauses grew to 10 seconds and every try also spent 10 seconds scanning). Only every sixth try scans now.
+  Measured with a real Coyote switched off and on: back 6.5 s into a try; after about a minute away, 0.7 s into one.
+- The levels are kept for **60 seconds** instead of 20, and the time is a slider (0 to 600 s) in the *Bluetooth
+  connection* card. 0 means start again from zero after any drop.
+- A running shock is no longer cancelled by a drop: it gets whatever is left of its time when the link is back. A touch
+  on a contact during a drop starts a shock the same way (before, it only showed the chatbox message).
+- While reconnecting, the window says how long the link has been gone and for how long the power is still kept, and
+  stays on *Reconnecting…* instead of flickering to *Connecting…*. The log no longer repeats the error on every try.
+- Nothing can play while the link is down: the Coyote only plays what it receives every 100 ms.
+
 ## 1.6.0 (2026-12-02)
 
 ### Fixed: the Coyote disconnected after about 30 seconds and never came back

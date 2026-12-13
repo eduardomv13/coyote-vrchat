@@ -380,6 +380,26 @@ class RefusalTests(ShockCase):
         self.assertEqual(self.out(), (0.0, 0.0))
         self.assertFalse(self.ctl.shock_active())
 
+    def drop_being_recovered(self, seconds_ago=1.0):
+        """The link as it is while a dropped connection is being recovered."""
+        link = self.engine.link
+        link.state, link._want, link._lost_at = "reconnecting", True, time.monotonic() - seconds_ago
+
+    def test_a_touch_during_a_short_drop_counts(self):
+        self.drop_being_recovered()
+        self.tap()
+        self.assertTrue(self.ctl.shock_active())
+        self.assertEqual(self.chat(), ("/chatbox/input", ["Shock A 40% for 5 s, B 40% for 5 s", True, False]))
+        status = self.engine.shock_status()
+        self.assertEqual((status["connected"], status["holding"], status["announced_count"]), (False, True, 0))
+
+    def test_a_touch_during_a_drop_past_the_limit_only_reaches_the_chatbox(self):
+        self.drop_being_recovered(seconds_ago=self.settings.keep_levels_s + 1)
+        self.tap()
+        self.assertFalse(self.ctl.shock_active())
+        self.assertIsNotNone(self.chat())
+        self.assertEqual(self.engine.shock_status()["announced_count"], 1)
+
     def test_switching_the_trigger_off_stops_a_running_shock(self):
         self.tap()
         self.assertEqual(self.out(), (80.0, 80.0))

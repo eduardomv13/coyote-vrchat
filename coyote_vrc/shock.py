@@ -16,6 +16,8 @@ Safety (the device delivers shocks, and here OTHER PLAYERS pull the trigger):
   * a shock is only ever delivered with the Coyote connected and the emergency stop not active. With the Coyote NOT
     connected a touch still puts the message in the chatbox (the user asked for that), but nothing is delivered and the
     window says so; with the emergency stop active nothing happens and nothing is announced.
+  * a short Bluetooth drop that is being recovered (CoyoteLink.holding) counts as connected: the shock starts its time at
+    once and the Coyote gets whatever is left of it when the link is back.
 
 About clearing the chatbox: VRChat's documentation says nothing about removing a message through OSC. What chatbox tools do
 is send an EMPTY message (with the "send now" flag), and that is what is done here. It is not guaranteed: if VRChat ignores
@@ -76,10 +78,12 @@ def timer_schedule(delay: float, fn: Callable[[], None]):
 
 class ShockTrigger:
     def __init__(self, settings: Settings, control: Controller, is_connected: Callable[[], bool], sender: OscSender,
-                 rng: Optional[random.Random] = None, clock=time.monotonic, schedule=timer_schedule):
+                 rng: Optional[random.Random] = None, clock=time.monotonic, schedule=timer_schedule,
+                 is_holding: Callable[[], bool] = lambda: False):
         self.settings = settings
         self.control = control
         self._is_connected = is_connected
+        self._is_holding = is_holding
         self._sender = sender
         self._rng = rng or random.Random()
         self._clock = clock
@@ -154,7 +158,7 @@ class ShockTrigger:
             return refuse("the trigger is off")
         if ctl.estopped:
             return refuse("the emergency stop is active")
-        if not self._is_connected():
+        if not self._is_connected() and not self._is_holding():
             return self._announce_only(chans, refuse)
         busy = [c for c in chans if ctl.shock_active(c)]
         if busy:
@@ -314,6 +318,7 @@ class ShockTrigger:
             "remaining": snap["remaining"],
             "level": snap["level"],
             "connected": bool(self._is_connected()),
+            "holding": bool(self._is_holding()),           # a dropped link being recovered: touches still count
             "estopped": self.control.estopped,
             "last": self.last,
         }

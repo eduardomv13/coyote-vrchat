@@ -44,7 +44,8 @@ class Engine:
         self.transport = transport or BleakTransport()
         self.link = CoyoteLink(self.control, self.settings, self.transport)
         self.vrc_out = OscSender()   # to VRChat (chatbox)
-        self.shock = ShockTrigger(self.settings, self.control, lambda: self.link.state == "connected", self.vrc_out)
+        self.shock = ShockTrigger(self.settings, self.control, lambda: self.link.state == "connected", self.vrc_out,
+                                  is_holding=lambda: self.link.holding)
         self.osc: Optional[OscListener] = None
         self.osc_error = ""
         self.api: Optional[ApiServer] = None

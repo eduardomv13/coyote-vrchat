@@ -84,6 +84,9 @@ class Settings:
     # --- Bluetooth
     device_address: str = ""
     auto_reconnect: bool = True
+    # A dropped link that is back within this many seconds carries on with what was asked for (levels and a running shock);
+    # later than that both channels go to zero. 0 = zero at once.
+    keep_levels_s: int = 60
     # "Instant send": a change goes to the device right away instead of waiting for the next 100 ms tick
     fast_send: bool = True
     # --- limits (apply to every source)
@@ -203,6 +206,7 @@ class Settings:
         self.ai_enabled = bool(self.ai_enabled)
         self.osc_enabled = bool(self.osc_enabled)
         self.auto_reconnect = bool(self.auto_reconnect)
+        self.keep_levels_s = _clamp_int(self.keep_levels_s, 0, 600, 60)
         return self
 
 

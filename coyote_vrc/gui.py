@@ -357,6 +357,14 @@ class BluetoothCard(Card):
 
         self.v_auto = tk.BooleanVar(value=app.engine.settings.auto_reconnect)
         make_check(b, "Reconnect automatically if it drops", self.v_auto, self._auto).pack(fill="x", pady=(6, 0))
+        self.lbl_keep = make_label(b, "", fg=TEXT)
+        self.lbl_keep.pack(fill="x", pady=(2, 0))
+        self.s_keep = GoldSlider(b, 0, 600, value=app.engine.settings.keep_levels_s, resolution=10,
+                                 command=self._keep_label, release=self._keep_apply)
+        self.s_keep.pack(fill="x")
+        make_label(b, "Nothing plays while the link is down. Back in time, it carries on (a running shock too). Turning the "
+                      "Coyote off and on in that time does not stop it: use STOP ALL or Zero.",
+                   fg=DIM, font=(FONT, 9), wraplength=330, justify="left").pack(fill="x", pady=(0, 6))
         self.v_fast = tk.BooleanVar(value=app.engine.settings.fast_send)
         make_check(b, "Instant send (lowest delay)", self.v_fast, self._fast).pack(fill="x")
         make_label(b, "A change goes to the Coyote at once instead of waiting for the next 100 ms tick. Switch it off if the "
@@ -367,6 +375,16 @@ class BluetoothCard(Card):
 
     def _auto(self):
         self.app.engine.settings.auto_reconnect = bool(self.v_auto.get())
+        self.app.engine.save()
+
+    def _keep_label(self, v):
+        if v <= 0:
+            set_text(self.lbl_keep, "After a drop, start again from zero")
+        else:
+            set_text(self.lbl_keep, f"After a drop, carry on if back within {v:.0f} s")
+
+    def _keep_apply(self, v):
+        self.app.engine.settings.keep_levels_s = int(v)
         self.app.engine.save()
 
     def _fast(self):
@@ -417,8 +435,17 @@ class BluetoothCard(Card):
         detail = ""
         if link["name"]:
             detail = f"{link['name']}  [{link['address']}]"
+        settings = self.app.engine.settings
+        lost = link.get("lost_for_s")
+        if lost is not None:
+            detail += f"\nLink lost {lost:.0f} s ago: " + (
+                f"power kept for {max(0.0, settings.keep_levels_s - lost):.0f} s more" if link.get("holding")
+                else "power at zero")
         set_text(self.lbl_detail, detail)
         set_text(self.lbl_err, link["error"] or "")
+        self.s_keep.set_enabled(bool(settings.auto_reconnect))
+        self.s_keep.set(settings.keep_levels_s)
+        self._keep_label(self.s_keep.value)
 
 
 class OscCard(Card):
@@ -831,6 +858,9 @@ class ShockTriggerCard(Card):
             set_text(self.lbl_state, "● Armed, but the emergency stop is active: touches are ignored", RED)
         elif not s.shock_triggers:
             set_text(self.lbl_state, "● Armed, but no contact is set: nothing can fire", RED)
+        elif st["holding"]:
+            set_text(self.lbl_state, "● Armed, reconnecting: a touch now is felt only if the Coyote is back before the "
+                                     "shock ends", GOLD)
         elif not st["connected"]:
             set_text(self.lbl_state, "● Armed, Coyote not connected: a touch only shows the chatbox message (no shock)", GOLD)
         else:
@@ -1615,7 +1645,7 @@ class App(tk.Tk):
             self.chip_shock.show(RED, "Shock: ACTIVE")
         elif shock["enabled"] and shock["estopped"]:
             self.chip_shock.show(RED, "Shock trigger: NOT READY")
-        elif shock["enabled"] and not shock["connected"]:
+        elif shock["enabled"] and not shock["connected"] and not shock["holding"]:
             self.chip_shock.show(GOLD, "Shock trigger: chatbox only")
         elif shock["enabled"]:
             self.chip_shock.show(GOLD, "Shock trigger: armed")

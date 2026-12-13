@@ -143,7 +143,7 @@ four tabs:
 
 | Tab | Panel | What it is for |
 |---|---|---|
-| **Coyote settings** | Bluetooth connection | Scan, connect, disconnect, battery, errors, automatic reconnection, **Instant send** |
+| **Coyote settings** | Bluetooth connection | Scan, connect, disconnect, battery, errors, automatic reconnection and how long the power is kept through a drop, **Instant send** |
 | | Channel A / Channel B | Intensity 0–200 (slider, −10/−1/+1/+10, Zero) and frequency 1–100 Hz. There is no pulse width slider: every pulse goes out at full width (100), the strongest setting. The ▼ on the slider shows the value actually going out during the ramp-up; the red mark is the ceiling |
 | | Patterns | Constant, Breathing, Pulses, Heartbeat, Ramp, Frequency sweep, Random, Staccato; speed, channels and A/B alternation |
 | | Safety limits | A separate intensity ceiling for channel A and for channel B, maximum rise speed, OSC watchdog |
@@ -360,7 +360,13 @@ If you want to use the API directly (other tools): `GET /status`, `GET /patterns
 
 ## 7. Safety (summary)
 
-- Intensities go to **zero** when Bluetooth connects, when the program closes, and when a dropped link is not back within 20 seconds. (A link that comes back within 20 seconds keeps the levels, rising again with the ramp.)
+- Intensities go to **zero** when Bluetooth connects, when the program closes, and when a dropped link is not back in
+  time (60 seconds by default, adjustable from 0 to 600 in the *Bluetooth connection* card).
+- **A dropped link:** nothing plays while the link is down, because the Coyote only plays what it receives every 100 ms
+  (the protocol has no buffer). The program reconnects at once and keeps trying. Back in time, it carries on where it
+  was: the levels (rising again with the ramp) and whatever is left of a running shock. A touch on a contact during the
+  drop counts too. So **switching the Coyote off is not a stop**: switched on again in that time, the power returns. To
+  stop, use **STOP ALL** or a zero button (both work while the link is down), or *Disconnect*.
 - Increasing is gradual (default: 100 per second; 0 → 200 in 2 s). Decreasing is immediate.
 - The emergency stop is **latched**: only the window re-enables it. It works through the button, `Esc`, the VRChat
   `CoyoteStop` parameter and the AI.
@@ -380,7 +386,8 @@ If you want to use the API directly (other tools): `GET /status`, `GET /patterns
 |---|---|
 | "Coyote not found" | Turn the device on, get closer, close the DG-LAB app/other controllers, check that the PC's Bluetooth is on |
 | The Coyote's light is steady (connected) but the program says "not found" | Something else holds the Coyote: the DG-LAB or XToys phone app, another controller on the PC, or Windows itself when the Coyote is paired in *Settings → Bluetooth & devices* (Windows then reconnects to it on its own and it stops advertising, so *Scan* cannot see it). The program connects straight to the address it saved the first time, which also picks up a Coyote held by Windows; if that address is wrong, *Scan* and *Connect* once. Pairing is not needed: you can remove the Coyote from the Windows Bluetooth list |
-| The connection drops every half a minute or so | Fixed in 1.6.0 (1.5.0 asked Windows for a connection the Coyote does not keep). The log says *Bluetooth connection lost after N s* and the program reconnects by itself. If the Coyote is back within 20 seconds the power continues where it was (rising again with the ramp); after 20 seconds without it both channels go to zero |
+| The connection drops every half a minute or so | Fixed in 1.6.0 (1.5.0 asked Windows for a connection the Coyote does not keep). The log says *Bluetooth connection lost after N s* and the program reconnects by itself |
+| The output stops for a moment when I move or the Coyote is behind something | The radio link is lost and nothing can reach the Coyote meanwhile. The program reconnects on its own, usually a second or two after the Coyote is reachable again, and carries on where it was (see [Safety](#7-safety-summary)). Raise the time in the *Bluetooth connection* card if your drops last longer |
 | It connects but I feel nothing | The channel only outputs with intensity > 0; check the electrodes and the device's physical knob |
 | OSC "receiving" never shows up | Is OSC enabled in VRChat? Is port 9001 free? Does the avatar have the parameters? After adding parameters, use *Options → OSC → Reset Config* in VRChat and re-select the avatar. See [docs/AVATAR_SETUP.md](docs/AVATAR_SETUP.md) |
 | OSC shows packets but nothing changes | Only parameters named exactly `CoyoteA`/`CoyoteB`/`CoyoteFreq`/`CoyoteStop` count (names can be changed in the OSC panel). `CoyoteFreq` must be an **int** parameter |
