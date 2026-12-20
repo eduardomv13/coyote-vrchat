@@ -4,7 +4,7 @@ Every version has a number and its own [GitHub release](https://github.com/eduar
 `vMAJOR.MINOR.PATCH`). Old releases are never removed or replaced: a new version is a new release. The in-game panel for
 Unity (`unity/`) has its own version number, listed in [its changelog](unity/io.github.eduardomv13.coyote-panel/CHANGELOG.md).
 
-## Unreleased
+## 1.8.0 (2026-12-20)
 
 ### New: remote control
 
@@ -23,7 +23,7 @@ Unity (`unity/`) has its own version number, listed in [its changelog](unity/io.
   number is ignored). The in-game panel has a button for each; the name can be changed in *Extras > VRChat OSC*.
 - A button that fails now says so at the bottom of the window and in the log (it used to fail silently).
 - `tools/send_test_osc.py --pattern breathing` sends it without VRChat.
-- The Unity panel has +40 sliders, a frequency slider, pattern buttons and bigger touch sensors: see
+- The Unity panel (0.5.0) has +40 sliders, a frequency slider, pattern buttons and bigger touch sensors: see
   [its changelog](unity/io.github.eduardomv13.coyote-panel/CHANGELOG.md).
 
 472 automated tests (433 in 1.7.0).

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 **Checked in Unity (installed on an avatar, test copy built and inspected) and with the offline simulator (257 checks); not tried
 in VRChat yet.** Rebuild the panel on your avatar and upload it again to get this.

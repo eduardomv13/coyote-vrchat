@@ -1,7 +1,7 @@
 {
   "name": "io.github.eduardomv13.coyote-panel",
   "displayName": "DG-LAB Coyote Panel for VRChat Avatars",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "unity": "2022.3",
   "description": "An in-game control panel for a DG-LAB Coyote 3.0: two intensity controls (A/B: +/- buttons, a boost slider of up to +40, and the letter as a ZERO button), a frequency slider and three pattern buttons, held in a hand, added to a VRChat avatar with a ready-made prefab (Modular Avatar). Talks to the coyote-vrchat PC program over VRChat OSC. PC only. Read the safety notes before using it.",
   "author": {

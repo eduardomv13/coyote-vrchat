@@ -306,7 +306,7 @@ stay sharp), and the controller's 19 layers.
 
 ## What has been tested
 
-**Unreleased (+40 boost, Hz slider, pattern buttons, −/+ under a locked slider, bigger touch sensors), checked on 2026-12-18
+**The 0.5.0 changes (+40 boost, Hz slider, pattern buttons, −/+ under a locked slider, bigger touch sensors), checked on 2026-12-18
 without VRChat:** installed on the author's avatar (SDK 3.10.6, Modular Avatar 1.16.2, VRCFury); in a VRCFury test copy the 19
 panel layers have no dead transition and all their animation bindings resolve; the installed controller is identical to the example
 export, which passes the simulator's 257 checks (and 360 more random sessions). **Not tried in VRChat yet.** To look at there: that
