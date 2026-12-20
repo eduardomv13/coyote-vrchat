@@ -18,6 +18,7 @@ VRChat Avatars SDK (3.x) tools — no extra packages required.
 | `CoyoteA` | Float | `0`–`1`. `1` = the intensity **ceiling** set in the program (200 by default). Channel A |
 | `CoyoteB` | Float | `0`–`1`. Same, channel B |
 | `CoyoteFreq` | **Int** | `1`–`100` Hz for **both** channels. `0` and floats are ignored on purpose |
+| `CoyotePattern` | **Int** | optional: `1` constant, `2` breathing, `3` staccato. Any other number is ignored |
 | `CoyoteStop` | Bool | `true` = emergency stop (stays latched in the program until you re-enable it there) |
 
 The names can be changed in the program's OSC panel if you prefer other ones.
@@ -27,13 +28,14 @@ The names can be changed in the program's OSC panel if you prefer other ones.
 1. Select your avatar in the Unity hierarchy and find its **VRC Avatar Descriptor**.
 2. Open the **Expression Parameters** asset it points to (create one and assign it if the field is empty — better to
    duplicate the asset first if it is shared between several avatars).
-3. Add these four entries:
+3. Add these entries (`CoyotePattern` only if you want to choose patterns):
 
    | Name | Type | Default | Saved | Synced |
    |---|---|---|---|---|
    | `CoyoteA` | Float | `0` | **off** | off |
    | `CoyoteB` | Float | `0` | **off** | off |
    | `CoyoteFreq` | Int | `50` | **off** | off |
+   | `CoyotePattern` | Int | `1` | **off** | off |
    | `CoyoteStop` | Bool | off | **off** | off |
 
    * **Keep "Saved" off and the defaults at zero.** A saved intensity would be sent again every time the avatar
@@ -51,6 +53,7 @@ The names can be changed in the program's OSC panel if you prefer other ones.
    | Channel A | **Radial Puppet** | the **Rotation** parameter → `CoyoteA` |
    | Channel B | **Radial Puppet** | the **Rotation** parameter → `CoyoteB` |
    | Frequency 30 / 50 / 80 Hz … | **Button** (or Toggle) | *Parameter* → `CoyoteFreq`, *Value* → `30` / `50` / `80` |
+   | Constant / Breathing / Staccato | **Button** (or Toggle) | *Parameter* → `CoyotePattern`, *Value* → `1` / `2` / `3` |
    | STOP | **Button** | *Parameter* → `CoyoteStop`, *Value* → `1` |
 
    A radial puppet gives a float from 0 to 1, which the program multiplies by the ceiling. `CoyoteFreq` is an

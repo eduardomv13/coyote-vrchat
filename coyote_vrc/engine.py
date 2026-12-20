@@ -5,11 +5,12 @@ import copy
 import threading
 from typing import Optional
 
-from . import dps
+from . import dps, patterns
 from .api import ApiServer
 from .ble import AsyncThread, BleakTransport, CoyoteLink
 from .control import ControlError, Controller
 from .osc import OscListener, OscSender
+from .remote import RemoteControl
 from .settings import SHOCK_CHANNELS, Settings, load_settings, save_settings
 from .shock import ShockTrigger, render_text
 
@@ -34,6 +35,11 @@ def _osc_hz(arg) -> Optional[float]:
     return float(arg)
 
 
+def _osc_pattern(arg) -> Optional[str]:
+    """Pattern from the avatar: an INTEGER of patterns.OSC_PATTERNS. Anything else (0 above all) is ignored."""
+    return None if isinstance(arg, bool) or not isinstance(arg, int) else patterns.OSC_PATTERNS.get(arg)
+
+
 class Engine:
     def __init__(self, settings: Optional[Settings] = None, settings_path=None, transport=None):
         self.settings_path = settings_path
@@ -46,6 +52,7 @@ class Engine:
         self.vrc_out = OscSender()   # to VRChat (chatbox)
         self.shock = ShockTrigger(self.settings, self.control, lambda: self.link.state == "connected", self.vrc_out,
                                   is_holding=lambda: self.link.holding)
+        self.remote = RemoteControl(self.settings, self.control, self.shock, lambda: self.link.state == "connected")
         self.osc: Optional[OscListener] = None
         self.osc_error = ""
         self.api: Optional[ApiServer] = None
@@ -64,6 +71,7 @@ class Engine:
             return
         self._closed = True
         self.control.emergency_stop("program exit")
+        self.remote.close("the program was closed", wait=1.5)
         try:
             self.loop.submit(self.link.disconnect()).result(timeout=6)
         except Exception:
@@ -240,6 +248,24 @@ class Engine:
         text = render_text(s.chatbox_text, plan)
         return self.shock.show((text + " (test)")[:144])    # shown like a real one, so it is cleared like a real one
 
+    # ------------------------------------------------------------------ remote control (see remote.py)
+    _REMOTE_KEYS = ("remote_name", "remote_minutes", "remote_max_pct", "remote_max_s", "remote_pause_s", "remote_channel_a",
+                    "remote_channel_b", "remote_chatbox")
+
+    def configure_remote(self, **kw) -> set:
+        unknown = set(kw) - set(self._REMOTE_KEYS)
+        if unknown:
+            raise ControlError("unknown setting: " + ", ".join(sorted(unknown)))
+        s = self.settings
+        before = {k: getattr(s, k) for k in self._REMOTE_KEYS}
+        for key, value in kw.items():
+            setattr(s, key, value)
+        s.validate()
+        changed = {k for k in self._REMOTE_KEYS if getattr(s, k) != before[k]}
+        if changed:
+            self.save()
+        return changed
+
     # ------------------------------------------------------------------ OSC
     def _on_osc(self, address: str, args: list) -> None:
         self.control.note_osc_packet()
@@ -278,6 +304,10 @@ class Engine:
                 hz = _osc_hz(args[0])
                 if hz is not None:
                     self.control.set_frequency("AB", hz, "osc")
+            elif s.osc_param_pattern and name == s.osc_param_pattern:
+                pattern = _osc_pattern(args[0])
+                if pattern is not None:
+                    self.control.set_pattern(pattern, source="osc")
             elif self.shock.handles(name):
                 self.shock.on_param(name, value >= 0.5)   # a shock contact (case-insensitive: _all / _All)
         except ControlError:

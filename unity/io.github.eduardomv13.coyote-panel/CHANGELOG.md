@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+**Checked in Unity (installed on an avatar, test copy built and inspected) and with the offline simulator (257 checks); not tried
+in VRChat yet.** Rebuild the panel on your avatar and upload it again to get this.
+
+- **The power sliders add up to +40** (they added +30); the scale under the bars reads 0, +10, +20, +30, +40.
+- **The frequency is a slider** instead of two buttons. It rests in the middle at 50 Hz, goes up to 100 Hz to the right and down to
+  10 Hz to the left, 1 Hz at a time, and goes back to 50 when it is let go (lock it in place to keep a frequency).
+- **Three pattern buttons** along the bottom, CONSTANT, BREATHING and STACCATO, for the PC program's patterns. A bright frame shows
+  the one in use. They write the new synced Int `CoyotePattern` (1, 2, 3), which needs a program that knows it. The panel now adds
+  34 bits of synced memory (it was 26).
+- **The −/+ buttons work while a slider is locked in place** (*posed*): they move the level under the boost, and the new level stays
+  when it is unlocked. − always lowers the power: when the level is 0, it takes the locked boost down by 10. While a slider is in
+  somebody's hand they still do nothing.
+- A finger that is on a −/+ button when the slider is let go no longer adds a step: it has to leave and touch again.
+- **Bigger touch sensors**: the whole printed button reacts (it was a 5 mm ball in its middle), from 12 mm in front of the plate (it
+  was 6). The options *Touch radius* and *Touch height* became *Touch size* and *Touch reach*.
+- The name is now tiny, in the top left corner, and the space it took is gone. The plate is 50 × 35.6 cm (it was 50 × 34).
+- The controller has 19 layers (was 17).
+
 ## 0.4.0
 
 **Checked in Unity (VRCFury 1.1525.0 with SPS3, VRChat SDK 3.10.6, Modular Avatar 1.16.2: installed on an avatar, test

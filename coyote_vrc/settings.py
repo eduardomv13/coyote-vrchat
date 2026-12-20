@@ -31,6 +31,7 @@ DEFAULT_CHATBOX_TEXT = "Shock {shock}"
 MAX_SHOCK_TRIGGERS = 8
 SHOCK_CHANNELS = ("a", "b")            # the two channels have their own random power and duration
 MAX_DPS_SOCKETS = 16
+DEFAULT_REMOTE_URL = "https://coyote-remote.eduardomv13.workers.dev"
 
 
 def normalize_dps_sockets(value) -> list:
@@ -111,6 +112,7 @@ class Settings:
     osc_param_freq: str = "CoyoteFreq"   # Int in Hz (1..100) -> frequency of BOTH channels
     osc_param_zero_a: str = "CoyoteZeroA"   # Bool: true = channel A to 0 right now (the panel's ZERO button)
     osc_param_zero_b: str = "CoyoteZeroB"
+    osc_param_pattern: str = "CoyotePattern"   # Int: 1 constant, 2 breathing, 3 staccato (patterns.OSC_PATTERNS)
     osc_timeout_s: int = 0            # 0 = off; >0 zeroes the OSC channels if VRChat goes silent
     # --- DPS penetration control (see dps.py). The mode itself is not saved: it always starts off.
     dps_channel_a: bool = True        # which channels the DPS mode controls
@@ -143,6 +145,16 @@ class Settings:
     chatbox_port: int = 9000          # VRChat listens for OSC input here (its output goes to 9001)
     chatbox_text: str = DEFAULT_CHATBOX_TEXT   # {shock} = "A 37% for 5 s, B 20% for 3 s"; see shock.render_text
     chatbox_clear_s: int = 3          # remove the message from the chatbox after this many seconds (0 = leave it to VRChat)
+    # --- remote control (see remote.py). Whether it is on is not saved: there is no link until the user makes one.
+    remote_url: str = DEFAULT_REMOTE_URL      # the website with the page and the relay (remote/ in the repository)
+    remote_name: str = ""             # shown on the page ("You control ...'s Coyote"); empty = nothing
+    remote_minutes: int = 60          # how long a link works
+    remote_max_pct: int = 30          # the most a remote shock can have: % of the channel's ceiling...
+    remote_max_s: int = 5             # ... and seconds
+    remote_pause_s: int = 5           # pause between the end of a remote shock and the next one
+    remote_channel_a: bool = True
+    remote_channel_b: bool = True
+    remote_chatbox: bool = True       # say the numbers in the VRChat chatbox, as for a contact (if the chatbox message is on)
     # --- AI
     ai_enabled: bool = False          # NOT persisted: always starts off
     ai_cap: int = 50                  # maximum intensity the AI may request
@@ -193,7 +205,7 @@ class Settings:
             self.default_freq_hz = 50.0
         self.osc_host = str(self.osc_host or "127.0.0.1")
         for name in ("osc_param_a", "osc_param_b", "osc_param_stop", "osc_param_freq", "osc_param_zero_a",
-                     "osc_param_zero_b"):
+                     "osc_param_zero_b", "osc_param_pattern"):
             setattr(self, name, str(getattr(self, name) or "").strip())
         for name, lo, hi, default in (("dps_freq_far_hz", 1, 100, 10), ("dps_freq_near_hz", 1, 100, 100),
                                       ("dps_power_min_pct", 0, 100, 50), ("dps_power_max_pct", 0, 100, 100),
@@ -203,6 +215,13 @@ class Settings:
         for name in ("dps_channel_a", "dps_channel_b", "dps_freq_silent_idle", "fast_send"):
             setattr(self, name, bool(getattr(self, name)))
         self.dps_sockets = normalize_dps_sockets(self.dps_sockets)
+        self.remote_url = str(self.remote_url or "").strip() or DEFAULT_REMOTE_URL
+        self.remote_name = " ".join(str(self.remote_name or "").split())[:20]
+        for name, lo, hi, default in (("remote_minutes", 5, 1440, 60), ("remote_max_pct", 1, 100, 30),
+                                      ("remote_max_s", 1, 30, 5), ("remote_pause_s", 0, 300, 5)):
+            setattr(self, name, _clamp_int(getattr(self, name), lo, hi, default))
+        for name in ("remote_channel_a", "remote_channel_b", "remote_chatbox"):
+            setattr(self, name, bool(getattr(self, name)))
         self.ai_enabled = bool(self.ai_enabled)
         self.osc_enabled = bool(self.osc_enabled)
         self.auto_reconnect = bool(self.auto_reconnect)

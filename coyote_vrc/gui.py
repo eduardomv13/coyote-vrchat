@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import tkinter as tk
+import traceback
 from pathlib import Path
 from tkinter import messagebox, ttk
 
@@ -472,6 +473,7 @@ class OscCard(Card):
             ("Frequency parameter (int Hz)", "osc_param_freq", 16),
             ("Zero A parameter (bool)", "osc_param_zero_a", 16),
             ("Zero B parameter (bool)", "osc_param_zero_b", 16),
+            ("Pattern parameter (int 1-3)", "osc_param_pattern", 16),
         )
         for r, (text, attr, width) in enumerate(rows):
             make_label(grid, text, fg=DIM).grid(row=r, column=0, sticky="w", pady=2)
@@ -506,7 +508,7 @@ class OscCard(Card):
         s.osc_host = self.vars["osc_host"].get().strip() or "127.0.0.1"
         s.osc_port = port
         for attr in ("osc_param_a", "osc_param_b", "osc_param_stop", "osc_param_freq", "osc_param_zero_a",
-                     "osc_param_zero_b"):
+                     "osc_param_zero_b", "osc_param_pattern"):
             setattr(s, attr, self.vars[attr].get().strip())
         s.validate()
         self.app.engine.save()
@@ -1151,6 +1153,189 @@ class ChatboxCard(Card):
             self.v_chat.set(s.chatbox_enabled)
 
 
+# ---------------------------------------------------------------------- remote control tab
+class RemoteLinkCard(Card):
+    """Makes, copies and ends the link that lets other people give shocks from their browser."""
+    TIMES = {"15 minutes": 15, "1 hour": 60, "4 hours": 240, "12 hours": 720}
+
+    def __init__(self, parent, app):
+        super().__init__(parent, "REMOTE CONTROL LINK")
+        self.app = app
+        s = app.engine.settings
+        b = self.body
+        make_label(b, "Send the link to somebody: it opens in a browser, with nothing to install. They can give shocks "
+                      "within the limits on this page, after you let them in.", fg=DIM, font=(FONT, 9), wraplength=330,
+                   justify="left").pack(fill="x")
+        self.lbl_state = make_label(b, "", fg=DIM, font=(FONT, 11, "bold"), wraplength=330, justify="left")
+        self.lbl_state.pack(fill="x", pady=(8, 2))
+        self.v_link = tk.StringVar(value="")
+        self.entry = make_entry(b, self.v_link, 40)
+        self.entry.config(state="readonly", readonlybackground=BG)
+        self.entry.pack(fill="x", pady=(0, 6))
+        row = tk.Frame(b, bg=PANEL)
+        row.pack(fill="x")
+        self.btn_make = make_button(row, "Create remote link", self._make, "gold")
+        self.btn_make.pack(side="left", padx=(0, 4))
+        self.btn_copy = make_button(row, "Copy", self._copy)
+        self.btn_copy.pack(side="left", padx=(0, 4))
+        self.btn_close = make_button(row, "End it", self._end, "danger")
+        self.btn_close.pack(side="left")
+
+        grid = tk.Frame(b, bg=PANEL)
+        grid.pack(fill="x", pady=(10, 0))
+        make_label(grid, "The link works for", fg=DIM).grid(row=0, column=0, sticky="w", pady=2)
+        near = min(self.TIMES, key=lambda k: abs(self.TIMES[k] - s.remote_minutes))
+        self.v_time = tk.StringVar(value=near)
+        make_option_menu(grid, self.v_time, list(self.TIMES), command=self._time).grid(row=0, column=1, sticky="e")
+        make_label(grid, "Your name on the page (optional)", fg=DIM).grid(row=1, column=0, sticky="w", pady=2)
+        self.v_name = tk.StringVar(value=s.remote_name)
+        name = make_entry(grid, self.v_name, 16)
+        name.grid(row=1, column=1, sticky="e", padx=(8, 0))
+        for event in ("<Return>", "<FocusOut>"):
+            name.bind(event, lambda e: self._save_name())
+        grid.columnconfigure(0, weight=1)
+        make_label(b, "Whoever has the link can ask to join, so send it only to people you trust. It stops working when you "
+                      "end it, when its time is up and when this program closes; a new link never opens an old one.",
+                   fg=DIM, font=(FONT, 9), wraplength=330, justify="left").pack(fill="x", pady=(8, 0))
+
+    def _make(self):
+        self._save_name()
+        link = self.app.do(self.app.engine.remote.open)
+        if link:
+            self.refresh(self.app.engine.remote.status())
+            self._copy()
+
+    def _copy(self):
+        link = self.app.engine.remote.status()["link"]
+        if link:
+            self.app.clipboard_clear()
+            self.app.clipboard_append(link)
+            self.app.flash("Link copied: paste it to the person you want to let in.", GOLD)
+
+    def _end(self):
+        self.app.engine.remote.close()
+
+    def _time(self, label):
+        self.app.engine.configure_remote(remote_minutes=self.TIMES[label])
+
+    def _save_name(self):      # (not _name: every tkinter widget keeps its own name in an attribute called that)
+        self.app.engine.configure_remote(remote_name=self.v_name.get())
+
+    def refresh(self, st):
+        if self.v_link.get() != st["link"]:
+            self.v_link.set(st["link"])
+        self.btn_make.config(state="disabled" if st["open"] else "normal")
+        for btn in (self.btn_copy, self.btn_close):
+            btn.config(state="normal" if st["open"] else "disabled")
+        if not st["open"]:
+            set_text(self.lbl_state, "● Off" + (f" ({st['ended']})" if st["ended"] else ""), DIM)
+            return
+        left = st["left_s"]
+        left = f"{left / 60:.0f} min left" if left >= 90 else f"{left:.0f} s left"
+        if st["connected"]:
+            set_text(self.lbl_state, f"● Open, {left}", GREEN)
+        else:
+            set_text(self.lbl_state, f"● Connecting to the site… {left}" + (f"\n{st['error']}" if st["error"] else ""), GOLD)
+
+
+class RemotePeopleCard(Card):
+    """Who asked to join, who is in, and what they did."""
+
+    def __init__(self, parent, app):
+        super().__init__(parent, "PEOPLE")
+        self.app = app
+        b = self.body
+        self.lbl_empty = make_label(b, "", fg=DIM, wraplength=330, justify="left")
+        self.lbl_empty.pack(fill="x")
+        self.rows_frame = tk.Frame(b, bg=PANEL)
+        self.rows_frame.pack(fill="x")
+        self.rows = {}
+        self._shown = None
+        self.lbl_events = make_label(b, "", fg=DIM, font=(FONT, 9), wraplength=330, justify="left")
+        self.lbl_events.pack(fill="x", pady=(8, 0))
+
+    def refresh(self, st):
+        key = [(p["who"], p["state"]) for p in st["people"]]
+        if key != self._shown:
+            self._shown = key
+            for row in self.rows.values():
+                row["frame"].destroy()
+            self.rows = {p["who"]: self._row(p) for p in st["people"]}
+        for p in st["people"]:
+            if p["state"] == "waiting":
+                text, color = f"{p['name']} wants to join", GOLD_HI
+            else:
+                text = f"● {p['name']}" + (f"  ·  {p['shocks']} shock{'s' if p['shocks'] != 1 else ''}" if p["shocks"] else "")
+                color = GREEN if p["online"] else DIM
+            set_text(self.rows[p["who"]]["label"], text, color)
+        set_text(self.lbl_empty, "" if st["people"] else ("Nobody opened the link yet." if st["open"] else "No link is open."))
+        set_text(self.lbl_events, "\n".join(f"{at}  {text}" for at, text in reversed(st["events"][-8:])))
+
+    def _row(self, p):
+        remote, who = self.app.engine.remote, p["who"]
+        frame = tk.Frame(self.rows_frame, bg=PANEL)
+        frame.pack(fill="x", pady=2)
+        if p["state"] == "waiting":
+            make_button(frame, "Refuse", lambda: remote.refuse(who)).pack(side="right", padx=(4, 0))
+            make_button(frame, "Let in", lambda: remote.allow(who), "gold").pack(side="right", padx=(4, 0))
+        else:
+            make_button(frame, "Remove", lambda: remote.refuse(who), "danger").pack(side="right", padx=(4, 0))
+        label = make_label(frame, "", font=(FONT, 10, "bold"), wraplength=190, justify="left")
+        label.pack(side="left", fill="x", expand=True)
+        return {"frame": frame, "label": label}
+
+
+class RemoteLimitsCard(Card):
+    """The most a remote shock can be. The program enforces it, whatever the page asks for."""
+
+    def __init__(self, parent, app):
+        super().__init__(parent, "REMOTE LIMITS")
+        self.app = app
+        s = app.engine.settings
+        b = self.body
+        self.rows = {}
+        for key, lo, hi in (("remote_max_pct", 1, 100), ("remote_max_s", 1, 30), ("remote_pause_s", 0, 120)):
+            lbl = make_label(b, "", fg=TEXT, wraplength=330, justify="left")
+            lbl.pack(fill="x", pady=(6 if self.rows else 0, 0))
+            slider = GoldSlider(b, lo, hi, value=getattr(s, key), command=lambda v, k=key: self._label(k, v),
+                                release=lambda v, k=key: self.app.engine.configure_remote(**{k: int(v)}))
+            slider.pack(fill="x")
+            self.rows[key] = (lbl, slider)
+        row = tk.Frame(b, bg=PANEL)
+        row.pack(fill="x", pady=(8, 0))
+        make_label(row, "Channels they can use:").pack(side="left")
+        self.v_a = tk.BooleanVar(value=s.remote_channel_a)
+        self.v_b = tk.BooleanVar(value=s.remote_channel_b)
+        make_check(row, "A", self.v_a, self._checks).pack(side="left", padx=(8, 0))
+        make_check(row, "B", self.v_b, self._checks).pack(side="left", padx=(8, 0))
+        self.v_chat = tk.BooleanVar(value=s.remote_chatbox)
+        make_check(b, "Say each shock in the VRChat chatbox", self.v_chat, self._checks).pack(fill="x", pady=(4, 0))
+        make_label(b, "Power is a percentage of the channel's ceiling (Coyote settings). The rise limit and STOP ALL apply too, "
+                      "and nothing fires while the Coyote is not connected. Their names never go to the chatbox.",
+                   fg=DIM, font=(FONT, 9), wraplength=330, justify="left").pack(fill="x", pady=(6, 0))
+
+    def _label(self, key, v):
+        lbl = self.rows[key][0]
+        if key == "remote_max_pct":
+            caps = [self.app.engine.control.cap("gui", c) for c in "AB"]
+            units = " / ".join(str(0 if c <= 0 else max(1, int(round(v * c / 100.0)))) for c in caps)
+            set_text(lbl, f"Maximum power: {v:.0f}%   (A / B: {units} of 200)")
+        elif key == "remote_max_s":
+            set_text(lbl, f"Maximum duration: {v:.0f} s   (up to 30)")
+        else:
+            set_text(lbl, f"Pause between shocks: {v:.0f} s")
+
+    def _checks(self):
+        self.app.engine.configure_remote(remote_channel_a=bool(self.v_a.get()), remote_channel_b=bool(self.v_b.get()),
+                                         remote_chatbox=bool(self.v_chat.get()))
+
+    def refresh(self):
+        s = self.app.engine.settings
+        for key, (_, slider) in self.rows.items():
+            slider.set(getattr(s, key))
+            self._label(key, slider.value)
+
+
 # ---------------------------------------------------------------------- DPS tab
 def _percent(level):
     return "not connected" if level is None else f"{level * 100:.0f}%"
@@ -1392,6 +1577,8 @@ class App(tk.Tk):
         self._log_n = 0
         self._ignored_seen = 0
         self._announced_seen = 0
+        self._asks_seen = 0
+        self._remote_title = ""
         self._refresh_errors = 0
 
         self.title("Coyote × VRChat")
@@ -1471,15 +1658,16 @@ class App(tk.Tk):
         self.notebook = ttk.Notebook(self)
         self.notebook.pack(side="top", fill="both", expand=True)
         self.tab_scrolls = []
-        for title in ("Coyote settings", "Shock contact", "DPS penetration", "Extras"):
+        for title in ("Coyote settings", "Shock contact", "Remote control", "DPS penetration", "Extras"):
             scroll = Scrollable(self.notebook)
             self.notebook.add(scroll, text=title)
             self.tab_scrolls.append(scroll)
         self.scroll = self.tab_scrolls[0]
         self._build_coyote_tab(self.tab_scrolls[0].inner)
         self._build_shock_tab(self.tab_scrolls[1].inner)
-        self._build_dps_tab(self.tab_scrolls[2].inner)
-        self._build_extras_tab(self.tab_scrolls[3].inner)
+        self._build_remote_tab(self.tab_scrolls[2].inner)
+        self._build_dps_tab(self.tab_scrolls[3].inner)
+        self._build_extras_tab(self.tab_scrolls[4].inner)
 
     @staticmethod
     def _columns(inner, count=3):
@@ -1526,6 +1714,31 @@ class App(tk.Tk):
         self.shock_b.pack(fill="x")
         self.chat.pack(fill="x")
 
+    def _build_remote_tab(self, inner):
+        """The link other people open in their browser, who is in, and the most they can do."""
+        cols = self._columns(inner)
+        self.remote_link = RemoteLinkCard(cols[0], self)
+        self.remote_people = RemotePeopleCard(cols[1], self)
+        self.remote_limits = RemoteLimitsCard(cols[2], self)
+        for card in (self.remote_link, self.remote_people, self.remote_limits):
+            card.pack(fill="x", pady=(0, 10))
+
+    def _refresh_remote(self):
+        st = self.engine.remote.status()
+        self.remote_link.refresh(st)
+        self.remote_people.refresh(st)
+        self.remote_limits.refresh()
+        waiting = [p["name"] for p in st["people"] if p["state"] == "waiting"]
+        title = "Remote control" + (f": {len(waiting)} waiting" if waiting else ": ON" if st["open"] else "")
+        if title != self._remote_title:            # seen from every tab
+            self._remote_title = title
+            self.notebook.tab(2, text=title)
+        if st["asks"] != self._asks_seen:
+            self._asks_seen = st["asks"]
+            if waiting:
+                self.bell()
+                self.flash(f"Remote control: {waiting[-1]} wants to join. Let them in on the Remote control tab.", GOLD, 15000)
+
     def _build_dps_tab(self, inner):
         """The DPS mode, the two ways of using the distance, the detection and the sockets of the avatar."""
         cols = self._columns(inner)
@@ -1563,6 +1776,12 @@ class App(tk.Tk):
         if self._flash_job is not None:
             self.after_cancel(self._flash_job)
         self._flash_job = self.after(ms, lambda: self.msg.config(text=""))
+
+    def report_callback_exception(self, exc, val, tb):
+        """tkinter calls this when a button or an event fails. Without a console nobody would see it: say it here."""
+        where = traceback.extract_tb(tb)[-1]
+        self.engine.control.log(f"interface error: {exc.__name__}: {val} ({where.name}, line {where.lineno})")
+        self.flash(f"That did not work: {exc.__name__}: {val}. The log (Extras) has the details.", RED, 15000)
 
     def panic(self):
         self.engine.emergency_stop("gui")
@@ -1664,6 +1883,7 @@ class App(tk.Tk):
         self.shock_a.refresh()
         self.shock_b.refresh()
         self.chat.refresh()
+        self._refresh_remote()
         self.dps_mode.refresh(snap)
         self.dps_sockets.refresh()
         self.dps_freq.refresh()

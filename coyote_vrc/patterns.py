@@ -77,6 +77,10 @@ PATTERNS: Dict[str, PatternDef] = {
 
 DEFAULT_PATTERN = "const"
 
+# The numbers an avatar sends in CoyotePattern (Settings.osc_param_pattern), as on the panel's three pattern buttons. Any other
+# number is ignored; 0 is what the panel sends just before repeating a number (VRChat only sends a value that changes).
+OSC_PATTERNS: Dict[int, str] = {1: "const", 2: "breathing", 3: "staccato"}
+
 
 def sample(key: str, t: float, base_hz: float, base_width: float, seed: int = 0) -> Sample:
     """Pattern value at time t, already limited to 1..100 Hz and 0..100 width."""

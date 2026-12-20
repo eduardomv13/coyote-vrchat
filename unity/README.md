@@ -1,16 +1,16 @@
 # Coyote panel for VRChat avatars
 
 A hand-held control panel for a **DG-LAB Coyote 3.0**, built into a VRChat avatar. For each channel (A and B), −/+
-buttons that set the level, a slider that only adds a short **boost** of up to +30 on top of it and a **ZERO** button
-(the channel's raised letter), plus a frequency control. Optionally, [DPS sensors](#dps-sensors-sps3) on the avatar's SPS sockets for the program's
+buttons that set the level, a slider that only adds a short **boost** of up to +40 on top of it and a **ZERO** button
+(the channel's raised letter), plus a frequency slider and three pattern buttons. Optionally, [DPS sensors](#dps-sensors-sps3) on the avatar's SPS sockets for the program's
 DPS penetration modes. You grab the gold grips (PhysBones) and drag them sideways, you press the buttons by
 touching them with a fingertip (contacts), the numbers show on the plate, and the values
 reach the [coyote-vrchat PC program](../README.md) through VRChat OSC.
 
-![The ready-made panel in an avatar's hand, seen by the wearer](images/prefab.png)
+![The ready-made panel](images/prefab.png)
 
-*The ready-made prefab on the VRChat SDK's sample Robot Avatar, from the wearer's point of view: a render from the Unity
-editor, with the arm posed and the numbers placed by hand. It is not a VRChat screenshot.*
+*The ready-made prefab: a render from the Unity editor, with the numbers, the grips and the lit pattern placed by hand. It is
+not a VRChat screenshot.*
 
 **The easy way:** a **ready-made prefab** that you drag onto your avatar (it jumps into the hand, sized to the avatar) and
 then move wherever you like with Unity's normal tools: see the [Quick start](#quick-start-ready-made-prefab). You can also
@@ -36,15 +36,16 @@ On top of that, this panel adds risks of its own:
   grabs, and the buttons accept fingertips, from the wearer *and from other players*. "Lock in world" leaves the panel
   standing in the world so other people can walk up to it. Only do that with people you completely trust, and not in
   public instances.
-- **The slider is only a boost of up to +30.** Grabbing a grip and pulling it all the way adds 30 to the value that is
-  already set (50 becomes 80), no matter who pulls or for how long; **letting go gives the old value back** (80 goes
+- **The slider is only a boost of up to +40.** Grabbing a grip and pulling it all the way adds 40 to the value that is
+  already set (50 becomes 90), no matter who pulls or for how long; **letting go gives the old value back** (90 goes
   back to 50). The power only stays boosted while the grip is held, or while it is *posed* (grab it and pull the
-  trigger/click to lock it in place; that keeps the boost until you release the pose). To go further than +30 the
-  **−/+ buttons** are the way: they set the level that stays until you change it, and they do nothing while that
-  channel's grip is held.
+  trigger/click to lock it in place; that keeps the boost until you release the pose). To go further than +40 the
+  **−/+ buttons** are the way: they set the level that stays until you change it. They do nothing while that channel's grip
+  is in somebody's hand, but they **do work while it is locked in place**: the boost then stays on top of the new level.
+  − always lowers the power: with no level left under a locked boost, it takes the boost itself down.
 - **A touch button is one step per touch, never a repeat.** A fingertip resting on a button must not keep raising the
   power, so to go up by 30 you touch three times. The fingers of both of the wearer's hands count, and so do other
-  players'. The fingertip has to be practically on the button (about 6 mm from the plate, see
+  players'. The whole printed button reacts, from about 12 mm in front of the plate (see
   [how the touch buttons work](#how-the-touch-buttons-work)). If the hand that holds the panel sets a button off by
   accident, use a [custom build](#custom-build-optional) with *Ignore the holding hand* turned on.
 - **The panel's numbers are fractions of the program's ceiling, not device units.** The panel sends `CoyoteA` =
@@ -53,7 +54,7 @@ On top of that, this panel adds risks of its own:
   panel 200 produces 80. **Set the ceiling in the program to the highest intensity you would accept from a stranger.**
 - Keep the program's **rise speed limit** on, and a **STOP** within reach: the menu button (`CoyoteStop`), the program's
   STOP ALL button, and the device's own physical controls.
-- The avatar never saves an intensity: all the panel's parameters have default 0 (frequency 50) and "Saved" off, so
+- The avatar never saves an intensity: all the panel's parameters have default 0 (frequency 50, pattern constant) and "Saved" off, so
   loading the avatar starts from zero. The program also starts every channel at zero and ramps increases.
 - The numbers on the plate and the "Show panel" / "Lock in world" states are **synced**: everyone in the instance can see
   the panel and read its values.
@@ -70,22 +71,23 @@ On top of that, this panel adds risks of its own:
 ![The panel, rendered in the Unity editor](images/panel.png)
 
 *A render from the Unity editor with the numbers and grips placed by hand to illustrate the layout (A: level 50 with its
-grip pulled to +14, so the plate shows 64; B: level 120 with its grip at +30, so it shows 150). Outside the game the
+grip pulled to +20, so the plate shows 70; B: level 120 with its grip at +40, so it shows 160; 75 Hz; *breathing*). Outside the game the
 animator does not run, so the plate shows zeros until you play.*
 
 | Control | What it does |
 |---|---|
-| **A** / **B** gold grips | A **boost**: grab and drag **sideways** along the bar and the value rises by up to **+30** above what it was when you grabbed it (0 at the left end of the bar, +30 at the right end, in steps of 2; never above 200). **Let go and the value goes back to what it was** while the grip springs back. Pulling forward, backward, up or down, or to the left of the rest position, does not raise it (see [how the sliders work](#how-the-sliders-work)). Grabbing without pulling does not change it. A grip can also be *posed* (grab, then pull the trigger/click) to lock it where it is; a posed grip keeps its boost until the pose is released. |
-| **−** / **+** buttons (per channel) | Touch with a fingertip = ±10, limited to 0…200. One step per touch; a finger left on the button does not repeat. They set the level that stays; they do nothing while that channel's grip is held. |
+| **A** / **B** gold grips | A **boost**: grab and drag **sideways** along the bar and the value rises by up to **+40** above what it was when you grabbed it (0 at the left end of the bar, +40 at the right end, in steps of 2; never above 200). **Let go and the value goes back to what it was** while the grip springs back. Pulling forward, backward, up or down, or to the left of the rest position, does not raise it (see [how the sliders work](#how-the-sliders-work)). Grabbing without pulling does not change it. A grip can also be *posed* (grab, then pull the trigger/click) to lock it where it is; a posed grip keeps its boost until the pose is released. |
+| **−** / **+** buttons (per channel) | Touch with a fingertip = ±10, limited to 0…200. One step per touch; a finger left on the button does not repeat. They set the level that stays. While that channel's grip is in somebody's hand they do nothing; while it is *posed* (locked) they move the level under the boost, and − takes 10 off the boost itself when the level is already 0. |
 | **A** / **B** letter buttons, marked **ZERO** | Touch = that channel to 0 at once, on the panel and in the PC program (also a level set in the program's window, and a running shock). A grip held or posed at that moment adds nothing until it is let go. |
-| **▼** / **▲** (frequency) | Touch = ∓/±10 Hz, limited to 10…100 Hz. Starts at 50 Hz. One step per touch. |
-| Plate numbers | Channel A, channel B and frequency, always readable (unlit). The numbers beside the −/+ buttons are the **whole value** (level + boost). The scale printed under each bar reads **0, +10, +20, +30**: the bar is the boost, and a thin marker on it shows the current boost. |
+| **Hz** gold grip | The frequency of both channels. It rests in the **middle = 50 Hz**; drag it right for up to **100 Hz** and left for down to **10 Hz**. Let go and it goes back to 50; pose it (lock it) to keep a frequency. |
+| **CONSTANT** / **BREATHING** / **STACCATO** | Touch = the PC program plays that pattern. The bright frame shows the one in use (everybody sees it). Starts at constant. The level and the frequency stay as they are. |
+| Plate numbers | Channel A, channel B and frequency, always readable (unlit). The numbers beside the −/+ buttons are the **whole value** (level + boost). The scale printed under their bars reads **0, +10 … +40**: the bar is the boost, and a thin marker on it shows the current boost. The Hz bar reads 10, 30, 50, 75, 100. |
 | Menu **Coyote > Show panel** | Shows/hides the panel in your hand. Showing it also puts it back in your hand if it was locked in the world. |
 | Menu **Coyote > Lock in world** | The panel stays where it is (VRChat's constraint "Freeze To World"), so you can leave it standing and use both hands, or let others use it. |
 | Menu **Coyote > Zero channels** | Sets A and B to 0 on the panel and in the PC program. A grip that is being held at that moment adds nothing more until it is let go. |
 | Menu **Coyote > STOP** | Sets `CoyoteStop`: the program's latched emergency stop (only the program window can re-enable it), and also zeroes the panel (a grip that is being held adds nothing more until it is let go). |
 
-At size 1 the panel is 50 cm × 34 cm (the ready-made prefab sizes itself to the avatar's forearm), and in the game it is
+At size 1 the panel is 50 cm × 36 cm (the ready-made prefab sizes itself to the avatar's forearm), and in the game it is
 **off by default**: the "Show panel" toggle turns it on.
 
 ## Requirements
@@ -174,11 +176,11 @@ Undo; the generated assets are not.
 
 All inside one `Coyote Panel` child object:
 
-- Modular Avatar *Merge Animator* (the 17-layer FX controller), *Parameters*, *Menu Installer* + menu items, *Object
+- Modular Avatar *Merge Animator* (the 19-layer FX controller), *Parameters*, *Menu Installer* + menu items, *Object
   Toggle* and *Bone Proxy* components;
 - a `VRCParentConstraint` that follows the hand (and "Freeze To World" for the lock);
-- the panel itself: 2 PhysBones (the slider grips), 16 contact receivers (two per touch button), 14 renderers with 5
-  different materials (16 material slots);
+- the panel itself: 3 PhysBones (the slider grips), 18 contact receivers (two per touch button), 17 renderers with 5
+  different materials (19 material slots);
 - the prefab's meshes, materials and controller come with the package; a custom build writes its own to
   `Assets/CoyotePanel/Generated/<avatar name>/` (**one folder per avatar**).
 
@@ -237,7 +239,7 @@ the geometry that avatar's hand bone happens to have; other rigs use other axes)
 
 ## How it talks to the PC program
 
-The panel works through six avatar parameters, which are the contract with the PC program. If you rename them in the
+The panel works through seven avatar parameters, which are the contract with the PC program. If you rename them in the
 program's OSC panel, rename them in the `Names` class of `Editor/PanelLayout.cs` too and use a custom build (or rebuild
 the prefab with `CoyotePanelPrefabBuilder.Rebuild()`):
 
@@ -245,7 +247,8 @@ the prefab with `CoyotePanelPrefabBuilder.Rebuild()`):
 |---|---|---|---|
 | `CoyoteA` | float | `0…1` = panel value ÷ 200, updated every frame | channel A target, as a fraction of the program's ceiling |
 | `CoyoteB` | float | same, channel B | channel B |
-| `CoyoteFreq` | **int**, Hz | `10…100` in steps of 10, default 50 | frequency of both channels (the program ignores 0 and non-integers) |
+| `CoyoteFreq` | **int**, Hz | `10…100`, default 50 | frequency of both channels (the program ignores 0 and non-integers) |
+| `CoyotePattern` | **int** | `1` constant (default), `2` breathing, `3` staccato; `0` for a moment when the lit button is touched again | the pattern (the program ignores 0 and any other number) |
 | `CoyoteStop` | bool | `true` while you press STOP | the latched emergency stop |
 | `CoyoteZeroA`, `CoyoteZeroB` | bool | `true` while that channel's **ZERO** button (or *Zero channels*) is pressed | that channel to 0 at once |
 
@@ -255,22 +258,22 @@ your own client).
 
 ### Parameter budget
 
-The panel needs 11 avatar parameters and adds **26 bits** of synced parameter memory (VRChat's limit is 256 bits per
+The panel needs 12 avatar parameters and adds **34 bits** of synced parameter memory (VRChat's limit is 256 bits per
 avatar):
 
 | Parameter | Type | Synced | Bits |
 |---|---|---|---|
 | `CoyoteFreq` | int | yes | 8 |
+| `CoyotePattern` | int | yes | 8 |
 | `CoyotePad/ValA`, `CoyotePad/ValB` (the numbers on the plate) | int | yes | 8 + 8 |
 | `CoyotePad/Show`, `CoyotePad/Anchor` | bool | yes | 1 + 1 |
 | `CoyoteA`, `CoyoteB`, `CoyoteStop`, `CoyoteZeroA`, `CoyoteZeroB`, `CoyotePad/Zero` | float / bool | no (local only) | 0 |
 
 The PhysBone and contact parameters (`CoyotePad/PbA_Stretch`, `…_IsGrabbed`, `…_IsPosed`, `CoyotePad/AMinus_TouchSelf`
-and so on) are not part of the avatar's expression parameters, so they are not synced and do not count. Measured in a built test copy: the panel's own share is **26 bits**
-(a bare sample rig came to **50 / 256** with it, measured up to 0.2.1; the author's avatar, with everything else it has, came to
-**185 / 256** with 0.3.x).
+and so on) are not part of the avatar's expression parameters, so they are not synced and do not count. The author's avatar, with everything else it
+has, came to **162 / 256** with the panel in a built test copy.
 
-### The FX controller (17 layers)
+### The FX controller (19 layers)
 
 All layers have Write Defaults on and are merged by Modular Avatar (*Match Avatar Write Defaults* is on, so it
 converts them if your avatar uses Write Defaults off).
@@ -278,28 +281,37 @@ converts them if your avatar uses Write Defaults off).
 | Layer | Job |
 |---|---|
 | `CoyotePad_Mirror` | Copies the synced numbers to local floats for the display, and writes `CoyoteA = ValA/200`, `CoyoteB = ValB/200`. Loops every frame. |
-| `CoyotePad_TrackA`, `_TrackB` | The boost. When a grip is grabbed or posed it remembers the channel's value (`CoyotePad/BaseA`/`BaseB`, local, not synced), then jumps straight to the one of 16 `Boost +0 … +30` states where the PhysBone stretch is (one frame, however far it moved); each state writes *remembered value + its boost* and `CoyoteA`/`B`. When the grip is neither grabbed nor posed it puts the remembered value back. The boost stops where it would pass 200. A grip that is let go again before the first step (a one-frame touch of the knob) goes straight back to idle and changes nothing. If "Zero channels", STOP or that channel's **ZERO** button is used while the grip is held, the layer parks in a `Latched` state (channel at 0) that adds nothing until the grip is let go. |
-| `CoyotePad_StepA`, `_StepB` | −/+ touch buttons: ±10 per touch, no repeat, a press lasts at least 0.1 s (contact chatter adds no steps). Ignored while that channel's grip is held. |
-| `CoyotePad_Freq` | ▼/▲ touch buttons: ±10 Hz per touch, 10…100. |
+| `CoyotePad_TrackA`, `_TrackB` | The boost. When a grip is grabbed or posed it remembers the channel's value (`CoyotePad/BaseA`/`BaseB`, local, not synced), then jumps straight to the one of 21 `Boost +0 … +40` states where the PhysBone stretch is (one frame, however far it moved); each state writes *remembered value + its boost* and `CoyoteA`/`B`. When the grip is neither grabbed nor posed it puts the remembered value back. The boost stops where it would pass 200, and it only grows while the grip is grabbed (not while it is just posed). A grip that is let go again before the first step (a one-frame touch of the knob) goes straight back to idle and changes nothing. If "Zero channels", STOP or that channel's **ZERO** button is used while the grip is held, the layer parks in a `Latched` state (channel at 0) that adds nothing until the grip is let go. |
+| `CoyotePad_StepA`, `_StepB` | −/+ touch buttons: ±10 per touch, no repeat, a press lasts at least 0.1 s (contact chatter adds no steps). A touch that begins while that channel's grip is grabbed never counts (`Blocked` until the finger leaves). While the grip is only posed they move the remembered value and the value together; with a remembered value of 0, − raises `CoyotePad/CutA`/`CutB` and the Track layer takes 10 off the boost. |
+| `CoyotePad_Freq` | The Hz slider: 50 in the middle, the PhysBone's stretch copied to 50…100 and its squish to 50…10 every frame while it is grabbed or posed; back to 50 when it is let go. |
+| `CoyotePad_Pattern` | The pattern buttons: write 1, 2 or 3 to `CoyotePattern` (first 0 for 0.1 s if it is that number already, because VRChat only sends changes). |
+| `CoyotePad_PatternLamp` | Moves the bright frame to the pattern in use. |
 | `CoyotePad_Clamp` | Safety clamp at 200. |
 | `CoyotePad_Zero` | "Zero channels" and STOP set A and B (and the remembered values) to 0, and raise `CoyoteZeroA`/`B`. |
 | `CoyotePad_ZeroA`, `_ZeroB` | The **ZERO** buttons (the A / B letters): that channel to 0, and `CoyoteZeroA`/`B` true while pressed. |
 | `CoyotePad_ShowReset` | "Show panel" clears the world lock. |
 | `CoyotePad_Anchor` | "Lock in world": animates `FreezeToWorld` on the constraint. |
-| `CoyotePad_PressA`, `_PressB`, `_PressF`, `_PressZ` | The button "click" (blendshapes on the plate mesh). |
-| `CoyotePad_Display` | Direct blend trees that move the digits (texture offset) and the boost markers on the bars (driven by the local floats `CoyotePad/BoostA_f`/`BoostB_f`, 0…30). |
+| `CoyotePad_PressA`, `_PressB`, `_PressP`, `_PressZ` | The button "click" (blendshapes on the plate mesh). |
+| `CoyotePad_Display` | Direct blend trees that move the digits (texture offset) and the markers on the bars (the boost, from the local floats `CoyotePad/BoostA_f`/`BoostB_f`, 0…40, and the frequency). |
 
 Two VRChat quirks the controller is built around, so you do not trip on them if you edit it: animating a vector
 property (`material._MainTex_ST`, `m_LocalPosition`) needs **all** its components or the missing ones become 0, and a
 transition with **no condition and no exit time** is stripped by the avatar build (the Mirror layer uses exit time 0
 and duration 0 to loop).
 
-Performance cost, as built: 2 PhysBone components (4 bone transforms), 16 local-only contact receivers (they do not
-count toward the avatar's contact rank; the DPS sensors add 3 per socket, also local only), 14 renderers with 5
-materials (16 material slots), about 5.5 MB of texture memory (two uncompressed textures, no mipmaps, so the thin digits
-stay sharp), and the controller's 17 layers.
+Performance cost, as built: 3 PhysBone components (6 bone transforms), 18 local-only contact receivers (they do not
+count toward the avatar's contact rank; the DPS sensors add 3 per socket, also local only), 17 renderers with 5
+materials (19 material slots), about 5.5 MB of texture memory (two uncompressed textures, no mipmaps, so the thin digits
+stay sharp), and the controller's 19 layers.
 
 ## What has been tested
+
+**Unreleased (+40 boost, Hz slider, pattern buttons, −/+ under a locked slider, bigger touch sensors), checked on 2026-12-18
+without VRChat:** installed on the author's avatar (SDK 3.10.6, Modular Avatar 1.16.2, VRCFury); in a VRCFury test copy the 19
+panel layers have no dead transition and all their animation bindings resolve; the installed controller is identical to the example
+export, which passes the simulator's 257 checks (and 360 more random sessions). **Not tried in VRChat yet.** To look at there: that
+pulling the Hz grip left reaches 10 (it is the first grip that *squishes*), and whether the bigger sensors are the right size. The
+paragraphs below are about earlier versions.
 
 **Ready-made prefab (unreleased), checked on 2026-11-27 in the Unity editor, SDK 3.10.6 and Modular Avatar 1.16.2:**
 added to the SDK's sample Robot Avatar at 0.5×, 1× and 2× size and to a copy of the author's avatar, it lands on the left
@@ -367,7 +379,7 @@ order:
    before it (every state of the boost chain does *Copy the remembered value into the value*, then *Add the boost*).
    Everything that is known says it does (the SDK's own help text, the Avatar 3.0 emulators), but nobody has seen it in
    the game. So try it with the electrodes off, or with the program's ceiling at a low value: set the level to 50 with the
-   buttons, pull the grip all the way, and read `CoyotePad/ValA` over OSC (or look at the plate). It must say **80**,
+   buttons, pull the grip all the way, and read `CoyotePad/ValA` over OSC (or look at the plate). It must say **90**,
    never more. If it says more, stop using the panel and open an issue.
 2. That the value comes back to the old level when the grip is let go, and what other players see.
 
@@ -401,41 +413,49 @@ VRChat stretches a bone according to the **distance** between its root and your 
 away from rest (forward, up, down, to the other side) would count as "more". To make only the sideways part count, each
 bone is **1.5 m long**: its root sits 1.5 m to the left of the bar, and only its tip (with the gold knob) is near the
 panel. Over such a long bone the distance is almost only the sideways distance. A forward pull of 10 cm adds about 3
-mm (under 2 % of the bar), a pull of 20 cm adds about 13 mm, and a pull toward the root is ignored (Max Squish is 0).
+mm (under 2 % of the bar), a pull of 20 cm adds about 13 mm, and on the power sliders a pull toward the root is ignored (Max Squish is 0).
 A dead zone at the start of the travel hides what is left (the first boost step needs a stretch of about 7 % of the travel, see below), and the bone is only allowed to rotate 0.3°, which should keep the knob within about 8 mm of the bar.
+
+### The frequency slider
+
+Its grip rests in the middle of the bar, so it uses both directions of the same kind of bone: pulling right **stretches** it
+(50 → 100 Hz), pulling left **squishes** it (50 → 10 Hz). VRChat reports each as 0 to 1 of its maximum, which is reached at the
+ends of the bar. While the grip is grabbed or posed the frequency follows it every frame; letting go sets 50 again.
 
 ### The boost
 
 The grip does not set the value any more; it adds to it. The controller remembers the channel's value when the grip is
-grabbed, and the stretch of the grip (the dead zone at the start included) picks a **boost** between 0 and 30, in steps of
+grabbed, and the stretch of the grip (the dead zone at the start included) picks a **boost** between 0 and 40, in steps of
 2. While the grip is held the value is *remembered value + boost*; letting go puts the remembered value back, so the
-slider cannot be used to push the power up for good, and one grab never moves it by more than 30. Going further takes
-touches on the − / + buttons, which are one step of 10 each and do nothing while the grip is held. The boost stops where
+slider cannot be used to push the power up for good, and one grab never moves it by more than 40. Going further takes
+touches on the − / + buttons, which are one step of 10 each and do nothing while the grip is in somebody's hand. Under a grip
+that is only posed (locked) they move the remembered value, so the boost stays on top and the new level stays when the pose is
+released. The boost stops where
 it would pass 200. "Zero channels" and STOP set the level and the remembered value to 0, and a grip that is held at that
 moment is parked in a `Latched` state: it adds nothing, however it is moved (also by someone else who keeps holding it),
 until it is let go. (STOP is also latched in the PC program, which ignores everything until it is re-enabled there.) A grip
 that is let go again before it got anywhere (a one-frame touch of the knob) goes straight back to idle, so a − / + touch
 that lands in that frame counts and the next boost starts from the new level.
 
-An Animator condition can only compare a parameter with a constant, never "value + 30", so the layer cannot compute the
-sum itself. It has 16 states (`Boost +0` … `Boost +30`), and each of them has a transition straight to every other one: up
+An Animator condition can only compare a parameter with a constant, never "value + 40", so the layer cannot compute the
+sum itself. It has 21 states (`Boost +0` … `Boost +40`), and each of them has a transition straight to every other one: up
 when the stretch is clearly past where that level begins, down when it is clearly below where the next one begins (a small
-hysteresis stops it from flickering): the first +2 needs a stretch of about 0.068 and the full +30 one of about 0.945,
+hysteresis stops it from flickering): the first +2 needs a stretch of about 0.058 and the full +40 one of about 0.951,
 out of 1 at the end of the bar. Every state writes *remembered value + its own boost*. Any pull therefore arrives in one
-frame (two from the moment of the grab), never past +30.
+frame (two from the moment of the grab), never past +40.
 
 Side effects you should know about:
 
 - The bone is invisible and **1.5 m long**, so the grip can be grabbed anywhere along a line that runs 1.5 m from the
-  left end of each bar (past the panel's left edge, as seen from the front). Whether grabbing it away from the knob
+  resting place of each knob (past the panel's left edge, as seen from the front). Whether grabbing it away from the knob
   moves the knob the way you would expect has not been tried; it is an odd, invisible handle. The length is `PB_ROOT_DISTANCE` in
   `Editor/PanelLayout.cs` (shorter = a shorter line but more leakage from forward pulls; longer = the reverse).
 - A pull toward the root and a forward pull never move the knob much, but a big forward pull (30 cm or more) can still
   add a few percent. This is a physical approximation, not a guarantee.
 - Letting go of the grip makes the knob spring back by itself (the PhysBone's `Pull`), and the value goes back to what it
   was at the same moment, so the marker on the plate does not wait for the knob.
-- A fingertip that is already resting on a − / + button when the grip is let go counts as a fresh touch: the buttons are
-  blocked while the grip is held, not queued, so the level moves by 10 once at that moment.
+- A fingertip that is already resting on a − / + button when the grip is let go does not count: it has to leave the button and
+  touch it again (the end of the bar is right next to the + button).
 - After "Zero channels" or STOP with the grip still held, the marker on the bar goes back to 0 at once, but the knob (the
   physical grip) stays wherever the hand holds it until it is let go.
 - The marker on the bar is driven by a **local** parameter (the boost lives on the wearer's client only), so other
@@ -444,18 +464,18 @@ Side effects you should know about:
 
 ## How the touch buttons work
 
-Each button has two small sphere **contact receivers** on the plate, one for your own fingers and one for other players'.
+Each button has two **contact receivers** behind the plate, one for your own fingers and one for other players'.
 VRChat gives every humanoid avatar fingertip contact senders (tag `Finger`, from the standard finger colliders in the
 Avatar Descriptor), so the buttons need nothing from whoever touches them. A button counts as pressed while a fingertip
-overlaps its sphere, which means while the fingertip is within about **radius + height** of the plate surface. The
-defaults are a radius of 5 mm and a height of 1 mm (about 6 mm of reach), and a finger still counts up to about 1 cm
-from the center of a button when it touches the plate (that figure is for finger colliders of 6 to 7 mm, which is what
-the author's avatar has).
+overlaps its sensor.
 
-- The right numbers depend on the avatar: the sensor looks at the finger *collider*, not at the skin. If your avatar's
-  finger colliders are thick, buttons fire from a little too far: lower the radius, or set a negative height to push the
-  sensor behind the plate surface. If you have to push the finger far into the plate, raise them. Both are options of a
-  [custom build](#custom-build-optional) (*Touch radius*, *Touch height*; rebuild after changing them). On the ready-made
+A sphere centered on the plate is either hard to hit (small) or fires from far away (big). So each sensor is a bigger sphere (a
+lying capsule for the wide pattern buttons) that sits mostly **behind** the plate: on the plate's surface it is as big as the
+printed button, less the radius of a fingertip, and it reaches only **12 mm** in front of it.
+
+- The right numbers depend on the avatar: the sensor looks at the finger *collider*, not at the skin. If buttons fire from too
+  far, lower *Touch reach*; if you have to push the finger far into the plate, raise it; *Touch size* is how much of the printed
+  button reacts. Both are options of a [custom build](#custom-build-optional) (rebuild after changing them). On the ready-made
   prefab, you can change the *Radius* of the receivers under `Container/Content` instead.
 - The receivers are **local only**: they cost nothing in the avatar's performance rank, and it also means that only the
   wearer sees a button sink when it is pressed (everybody sees the number change, because that value is synced).
@@ -471,14 +491,15 @@ the author's avatar has).
 | The dragged-in panel did not jump to the hand | Right-click it > **Coyote Panel > Move panel to the hand**. The avatar needs a Humanoid rig; the panel must be inside the avatar. |
 | In the game the panel is not where it was in Unity | Keep the Bone Proxy on *keep position and rotation*, move only the `Coyote Panel` object (not the parts inside it), and place it with the avatar in its normal rest pose. |
 | Something is off and you do not know what | **Tools > Coyote Panel > Check selected avatar** lists the problems it can detect. |
-| A touch button does nothing | The finger needs a contact sender with the tag `Finger`. VRChat adds them to humanoid avatars unless the avatar defines its own, so check that your avatar and the other player's are humanoid. If you have to push the finger far into the plate, make the sensors bigger (see [how the touch buttons work](#how-the-touch-buttons-work)). Other players' fingers are also subject to VRChat's own safety/interaction settings (theirs and yours) |
-| A touch button fires from too far away, or by itself | Make the sensors smaller (see [how the touch buttons work](#how-the-touch-buttons-work); a finger registers within about radius + height of the plate, and the defaults, 5 mm + 1 mm, suit finger colliders of 6 to 7 mm). If it is the hand that holds the panel that sets it off, use a custom build with *Ignore the holding hand*. Props or other avatars' hands near the panel can also trigger it; move the panel |
+| A touch button does nothing | The finger needs a contact sender with the tag `Finger`. VRChat adds them to humanoid avatars unless the avatar defines its own, so check that your avatar and the other player's are humanoid. If you have to push the finger far into the plate, raise the touch reach (see [how the touch buttons work](#how-the-touch-buttons-work)). Other players' fingers are also subject to VRChat's own safety/interaction settings (theirs and yours) |
+| A touch button fires from too far away, or by itself | Make the sensors smaller (see [how the touch buttons work](#how-the-touch-buttons-work); the default reach, 12 mm, suits finger colliders of 6 to 7 mm). If it is the hand that holds the panel that sets it off, use a custom build with *Ignore the holding hand*. Props or other avatars' hands near the panel can also trigger it; move the panel |
 | A custom-built panel is always visible in the game | You left the preview on. Turn off `Coyote Panel/Container/Content` (the options window has a button) and upload again. |
 | In the game the panel moves but nothing reaches the program | OSC enabled? **Options > OSC > Reset Config**, then select the avatar again. Is the program running and showing "OSC: receiving"? See [docs/AVATAR_SETUP.md](../docs/AVATAR_SETUP.md). |
 | `CoyoteA`/`CoyoteB` jump back to 0 or flicker | Something else also writes them (for example a radial puppet). Remove it: the panel owns those two parameters. |
-| The slider only adds 30 and then goes back | That is on purpose (since 0.3.0): the slider is a boost of up to +30 on top of the level set with the −/+ buttons, and letting go gives the old level back. |
-| The −/+ buttons do nothing | If someone (or you) is holding or has *posed* that channel's grip, the buttons are ignored until the grip is let go (or the pose is released). |
-| "Parameter memory exceeded" on upload | The panel adds 26 bits. Free some elsewhere, or remove the panel. |
+| The slider only adds 40 and then goes back | That is on purpose: the slider is a boost of up to +40 on top of the level set with the −/+ buttons, and letting go gives the old level back. |
+| The −/+ buttons do nothing | If someone (or you) is holding that channel's grip, the buttons are ignored until it is let go. (A grip that is only *posed* does not block them.) |
+| A pattern button lights up but the program does not change | The program is older than the pattern buttons, or its *Pattern parameter* (Extras > VRChat OSC) has another name. Also do **Options > OSC > Reset Config** in VRChat once after uploading. |
+| "Parameter memory exceeded" on upload | The panel adds 34 bits. Free some elsewhere, or remove the panel. |
 | The Coyote submenu is not in the radial menu | The root menu is probably full (8 controls). Move the `Coyote` submenu (Install Target on its Menu Installer). |
 | The digits look blurry | The two textures were re-imported with other settings. In the Project window select the package's `Textures/*.png`: Mip Maps off, Wrap Mode Clamp, Compression None. |
 

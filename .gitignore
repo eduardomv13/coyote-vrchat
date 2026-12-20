@@ -21,3 +21,7 @@ settings.json
 # Build output
 .venv-build/
 /CoyoteVRChat.exe
+
+# The remote control site (remote/): tools and local state
+remote/node_modules/
+remote/.wrangler/

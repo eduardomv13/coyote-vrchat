@@ -573,9 +573,11 @@ class GuiSmoke(unittest.TestCase):
         osc.vars["osc_port"].set(str(port))
         osc.vars["osc_param_a"].set("MeuA")
         osc.vars["osc_param_freq"].set("  MinhaFreq ")
+        osc.vars["osc_param_pattern"].set(" MyPattern ")
         osc._apply()
         self.assertEqual((self.engine.settings.osc_port, self.engine.settings.osc_param_a), (port, "MeuA"))
         self.assertEqual(self.engine.settings.osc_param_freq, "MinhaFreq")
+        self.assertEqual(self.engine.settings.osc_param_pattern, "MyPattern")
         self.assertTrue(self.engine.osc_status()["listening"])
         self.refresh()
         self.assertIn(str(port), self.app.osc.lbl_status.cget("text"))
@@ -621,18 +623,20 @@ class GuiSmoke(unittest.TestCase):
             node = getattr(node, "master", None)
         return None
 
-    def test_the_window_has_four_tabs_with_the_right_cards(self):
+    def test_the_window_has_five_tabs_with_the_right_cards(self):
         self.assertEqual([title for _, title in self.app.notebook.tabs],
-                         ["Coyote settings", "Shock contact", "DPS penetration", "Extras"])
+                         ["Coyote settings", "Shock contact", "Remote control", "DPS penetration", "Extras"])
         app = self.app
         for card in (app.bt, app.panel_a, app.panel_b, app.pat, app.limits):
             self.assertEqual(self.tab_of(card), 0, card)
         for card in (app.shock, app.contacts, app.shock_a, app.shock_b, app.chat):
             self.assertEqual(self.tab_of(card), 1, card)
         for card in (app.dps_mode, app.dps_sockets, app.dps_freq, app.dps_power, app.dps_detection):
-            self.assertEqual(self.tab_of(card), 2, card)
-        for card in (app.osc, app.ai, app.log):
             self.assertEqual(self.tab_of(card), 3, card)
+        for card in (app.osc, app.ai, app.log):
+            self.assertEqual(self.tab_of(card), 4, card)
+        for card in (app.remote_link, app.remote_people, app.remote_limits):
+            self.assertEqual(self.tab_of(card), 2, card)
         self.refresh()
         self.assertEqual(self.app._refresh_errors, 0)
 
@@ -640,10 +644,64 @@ class GuiSmoke(unittest.TestCase):
         calls = []
         for i, scroll in enumerate(self.app.tab_scrolls):
             scroll.wheel = lambda delta, i=i: calls.append(i)
-        for tab in (0, 1, 2, 3):
+        for tab in (0, 1, 2, 3, 4):
             self.app.notebook.select(tab)
             self.app._on_wheel(click(120))
-        self.assertEqual(calls, [0, 1, 2, 3])
+        self.assertEqual(calls, [0, 1, 2, 3, 4])
+
+    # ---- remote control tab
+    def test_remote_control_link_people_and_limits(self):
+        from coyote_vrc.remote import Person
+        app, remote = self.app, self.engine.remote
+        remote._connect = lambda url, key: (_ for _ in ()).throw(OSError("offline"))      # a test never talks to the real site
+        titles = []
+        app.notebook.tab = lambda i, text: titles.append((i, text))
+        self.refresh()
+        self.assertEqual((titles, app.remote_link.lbl_state.cget("text")), ([(2, "Remote control")], "● Off"))
+        self.assertEqual([str(b.cget("state")) for b in (app.remote_link.btn_make, app.remote_link.btn_copy, app.remote_link.btn_close)],
+                         ["normal", "disabled", "disabled"])
+        app.remote_link.v_name.set("  Edu ")
+        app.remote_link._time("15 minutes")
+        app.remote_link._make()
+        link = remote.status()["link"]
+        self.assertEqual((app._opts["clip"], app.remote_link.v_link.get()), (link, link))
+        self.assertEqual((self.engine.settings.remote_name, self.engine.settings.remote_minutes), ("Edu", 15))
+        self.assertTrue(until(lambda: remote.status()["error"]))
+        self.refresh()
+        self.assertEqual(titles[-1], (2, "Remote control: ON"))
+        self.assertIn("no connection to the site", app.remote_link.lbl_state.cget("text"))
+
+        remote._session.people["w"] = Person("w", "Fox")
+        remote.asks += 1
+        rings = []
+        app.bell = lambda: rings.append(1)
+        self.refresh(); self.refresh()
+        self.assertEqual((titles[-1][1], len(rings)), ("Remote control: 1 waiting", 1))
+        self.assertIn("Fox wants to join", app.msg.cget("text"))
+        self.assertEqual(app.remote_people.rows["w"]["label"].cget("text"), "Fox wants to join")
+        remote.allow("w")
+        self.refresh()
+        self.assertEqual(app.remote_people.rows["w"]["label"].cget("text"), "● Fox")
+        self.assertIn("Fox was let in", app.remote_people.lbl_events.cget("text"))
+        remote.refuse("w")
+        self.refresh()
+        self.assertEqual(app.remote_people.rows, {})
+
+        for key, value in (("remote_max_pct", 55), ("remote_max_s", 12), ("remote_pause_s", 40)):
+            label, slider = app.remote_limits.rows[key]
+            slider.value = float(value)
+            slider.release(slider.value)
+            self.assertEqual(getattr(self.engine.settings, key), value)
+        self.refresh()
+        self.assertIn("55%   (A / B: 110 / 110 of 200)", app.remote_limits.rows["remote_max_pct"][0].cget("text"))
+        app.remote_limits.v_b.set(False)
+        app.remote_limits._checks()
+        self.assertEqual((self.engine.settings.remote_channel_a, self.engine.settings.remote_channel_b), (True, False))
+
+        app.remote_link._end()
+        self.refresh()
+        self.assertEqual((titles[-1], app.remote_link.v_link.get()), ((2, "Remote control"), ""))
+        self.assertEqual(self.app._refresh_errors, 0)
 
     # ---- DPS tab
     def sensor(self, socket, kind, value):

@@ -210,6 +210,10 @@ class ShockTrigger:
                 "shocks": {c: {"percent": plan[c][0], "seconds": float(plan[c][1])} for c in chans},
                 "reason": "the Coyote is not connected: the message was shown in the chatbox, no shock was delivered"}
 
+    def announce(self, plan: dict) -> bool:
+        """The message of a shock that was started somewhere else (the remote control)."""
+        return self._announce(plan)
+
     def _announce(self, plan: dict) -> bool:
         """Puts the message in the chatbox. True when a message really went out."""
         s = self.settings

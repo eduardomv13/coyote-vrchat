@@ -7,11 +7,12 @@ Examples (run from the project folder, with the program open):
   python tools/send_test_osc.py --shock                 # touches the ShockOsc/_all contact (a shock, if the trigger is on)
   python tools/send_test_osc.py --a 0 --b 0             # back to zero
   python tools/send_test_osc.py --zero A                # channel A's ZERO button on the panel (A, B or AB)
+  python tools/send_test_osc.py --pattern breathing     # a pattern button on the panel (constant, breathing or staccato)
   python tools/send_test_osc.py --dps                   # a fake partner: a plug goes into the "Pussy" socket and out again
   python tools/send_test_osc.py --dps Mouth --seconds 20
 
 Values are the same ones the avatar sends: CoyoteA / CoyoteB are floats 0..1 (1 = the configured ceiling),
-CoyoteFreq is an int in Hz (1..100) and CoyoteStop is a bool; --shock sends the bool ShockOsc/_all on and then off,
+CoyoteFreq is an int in Hz (1..100), CoyotePattern an int (1, 2 or 3) and CoyoteStop is a bool; --shock sends the bool ShockOsc/_all on and then off,
 like someone touching and letting go of the avatar's contact. --dps sends the readings of the DPS sensors
 (CoyoteDPS/<socket>/Pen and /Root) as another player's 18 cm plug would: from 10 cm outside, all the way in, held, and
 out again. Choose a DPS mode in the window first. Start low: this really drives the device.
@@ -28,6 +29,7 @@ from coyote_vrc.dps import SENSOR_RADIUS_M  # noqa: E402
 from coyote_vrc.osc import encode_message  # noqa: E402
 
 PREFIX = "/avatar/parameters/"
+PATTERNS = {"constant": 1, "breathing": 2, "staccato": 3}
 
 
 def main(argv=None) -> int:
@@ -37,6 +39,7 @@ def main(argv=None) -> int:
     ap.add_argument("--a", type=float, help="CoyoteA, float 0..1")
     ap.add_argument("--b", type=float, help="CoyoteB, float 0..1")
     ap.add_argument("--freq", type=int, help="CoyoteFreq, int Hz (1..100)")
+    ap.add_argument("--pattern", choices=list(PATTERNS), help="CoyotePattern: " + ", ".join(f"{n} = {v}" for n, v in PATTERNS.items()))
     ap.add_argument("--stop", action="store_true", help="CoyoteStop = true (emergency stop)")
     ap.add_argument("--shock", action="store_true", help="touch the ShockOsc/_all contact (on, then off)")
     ap.add_argument("--shock-param", default="ShockOsc/_all", help="name of the contact parameter")
@@ -51,10 +54,12 @@ def main(argv=None) -> int:
             messages.append((name, float(min(1.0, max(0.0, value)))))
     if args.freq is not None:
         messages.append(("CoyoteFreq", int(args.freq)))
+    if args.pattern:
+        messages.append(("CoyotePattern", PATTERNS[args.pattern]))
     if args.stop:
         messages.append(("CoyoteStop", True))
     if not messages and not (args.shock or args.zero or args.dps):
-        ap.error("nothing to send: pass --a, --b, --freq, --stop, --zero, --shock and/or --dps")
+        ap.error("nothing to send: pass --a, --b, --freq, --pattern, --stop, --zero, --shock and/or --dps")
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     for name, value in messages:

@@ -188,10 +188,10 @@ namespace CoyotePanel.Editor
             EditorGUILayout.LabelField("Custom build (optional)", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
                 "Instead of the ready-made panel: builds one into your Assets folder with your own touch-button settings, placed " +
-                "with the settings above. A fingertip presses a button when it gets within about (radius + height) of the plate: " +
-                "if buttons fire from too far away, lower these; if you have to push the finger far in, raise them.", MessageType.Info);
-            options.touchRadius = EditorGUILayout.Slider(new GUIContent("Touch radius (m)", "Radius of the sensor sphere of each button."), options.touchRadius, 0.002f, 0.03f);
-            options.touchHeight = EditorGUILayout.Slider(new GUIContent("Touch height (m)", "How far in front of the plate the sensor sphere sits (negative = behind the surface)."), options.touchHeight, -0.01f, 0.03f);
+                "with the settings above. If buttons fire from too far away, lower the touch reach; if they are hard to hit, raise " +
+                "the touch size or the reach.", MessageType.Info);
+            options.touchSize = EditorGUILayout.Slider(new GUIContent("Touch size", "How much of the printed button reacts to a finger: 1 = all of it."), options.touchSize, 0.25f, 1.25f);
+            options.touchReach = EditorGUILayout.Slider(new GUIContent("Touch reach (m)", "How far in front of the plate a fingertip already counts as a press."), options.touchReach, 0.004f, 0.03f);
             options.excludeHoldingHand = EditorGUILayout.Toggle(new GUIContent("Ignore the holding hand", "Off: the fingers of both of your hands press the buttons. On: the hand that holds the panel is left out, in case it sets buttons off by accident."), options.excludeHoldingHand);
             options.outputFolder = EditorGUILayout.TextField(new GUIContent("Output folder", "Generated meshes, materials and the animator controller are written to <folder>/<avatar name>/."), options.outputFolder);
             using (new EditorGUI.DisabledScope(problem != null))

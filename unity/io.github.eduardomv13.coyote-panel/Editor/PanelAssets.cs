@@ -10,7 +10,7 @@ namespace CoyotePanel.Editor
 {
     internal sealed class PanelAssets
     {
-        public Mesh cube, quad, prism, statics;
+        public Mesh cube, quad, statics, frame;
         public Material matPlate, matDigit, matBody, matGold, matNeedle;
 
         readonly string dir;
@@ -26,14 +26,14 @@ namespace CoyotePanel.Editor
         {
             cube = BuildCube();
             quad = BuildQuad();
-            prism = BuildPrism();
+            frame = BuildFrame();
             matPlate = UnlitMat("CoyotePlate", Tex("CoyotePlate"), 1f);
             matDigit = UnlitMat("CoyoteDigits", Tex("CoyoteDigits"), 1f / 11f);
             matBody = LitMat("CoyoteBody", new Color(0f, 0f, 0f, 1f));
             matGold = LitMat("CoyoteGold", new Color(0.90f, 0.68f, 0.20f, 1f));
             matNeedle = ColorMat("CoyoteNeedle", new Color(1f, 0.83f, 0.42f, 1f));
             // static mesh: body (black) + reliefs (gold, with click blendshapes) + plate = 1 renderer, 3 materials
-            statics = BuildStaticMesh(cube, prism, quad);
+            statics = BuildStaticMesh(cube, quad);
         }
 
         // ---------------------------------------------------------------- textures
@@ -200,32 +200,6 @@ namespace CoyotePanel.Editor
             return Persist(m, "CoyoteCube");
         }
 
-        // unit triangular prism (tip toward +Y), depth z in [-0.5, 0.5]
-        Mesh BuildPrism()
-        {
-            var A = new Vector3(0f, .5f, -.5f); var B = new Vector3(-.5f, -.5f, -.5f); var C = new Vector3(.5f, -.5f, -.5f);
-            var A2 = new Vector3(0f, .5f, .5f); var B2 = new Vector3(-.5f, -.5f, .5f); var C2 = new Vector3(.5f, -.5f, .5f);
-            var v = new List<Vector3>(); var n = new List<Vector3>(); var uv = new List<Vector2>(); var t = new List<int>();
-            System.Action<Vector3, Vector3, Vector3> tri = delegate (Vector3 a, Vector3 b, Vector3 c)
-            {
-                var nrm = Vector3.Cross(b - a, c - a).normalized;
-                var centroid = (a + b + c) / 3f;
-                if (Vector3.Dot(nrm, centroid) < 0f) { var tmp = b; b = c; c = tmp; nrm = -nrm; }
-                int i = v.Count;
-                v.Add(a); v.Add(b); v.Add(c);
-                n.Add(nrm); n.Add(nrm); n.Add(nrm);
-                uv.Add(new Vector2(0, 0)); uv.Add(new Vector2(1, 0)); uv.Add(new Vector2(0, 1));
-                t.Add(i); t.Add(i + 1); t.Add(i + 2);
-            };
-            tri(A, B, C); tri(A2, B2, C2);                       // front / back
-            tri(A, B, B2); tri(A, B2, A2);                       // left side
-            tri(A, C, C2); tri(A, C2, A2);                       // right side
-            tri(B, C, C2); tri(B, C2, B2);                       // base
-            var m = new Mesh { vertices = v.ToArray(), normals = n.ToArray(), uv = uv.ToArray(), triangles = t.ToArray() };
-            m.RecalculateBounds();
-            return Persist(m, "CoyotePrism");
-        }
-
         // a flat convex polygon facing `normal`, appended to the mesh lists
         static void AddFlat(List<Vector3> V, List<Vector3> N, List<Vector2> UV, List<int> tris, Vector3[] pts, Vector3 normal)
         {
@@ -237,6 +211,35 @@ namespace CoyotePanel.Editor
                 bool flip = Vector3.Dot(Vector3.Cross(pts[i] - pts[0], pts[i + 1] - pts[0]), normal) < 0f;
                 tris.Add(b); tris.Add(b + (flip ? i + 1 : i)); tris.Add(b + (flip ? i : i + 1));
             }
+        }
+
+        // The bright frame around the pattern in use: a flat rounded ring, LAMP_T thick, along the edge of a pattern button.
+        Mesh BuildFrame()
+        {
+            const int N = 6;        // segments per corner
+            var V = new List<Vector3>(); var Nr = new List<Vector3>(); var UV = new List<Vector2>(); var tris = new List<int>();
+            System.Func<float, List<Vector3>> loop = delegate (float inset)
+            {
+                var pts = new List<Vector3>();
+                float r = PAT_CORNER - inset, cx = PAT_W / 2f - PAT_CORNER, cy = PAT_H / 2f - PAT_CORNER;
+                for (int q = 0; q < 4; q++)
+                    for (int k = 0; k <= N; k++)
+                    {
+                        float a = Mathf.PI / 2f * (q + k / (float)N);
+                        pts.Add(new Vector3((q == 0 || q == 3 ? cx : -cx) + r * Mathf.Cos(a), (q < 2 ? cy : -cy) + r * Mathf.Sin(a), 0f));
+                    }
+                return pts;
+            };
+            var o = loop(0f); var i = loop(LAMP_T);
+            for (int k = 0; k < o.Count; k++)
+            {
+                int n = (k + 1) % o.Count;
+                AddFlat(V, Nr, UV, tris, new[] { o[k], o[n], i[n], i[k] }, Vector3.back);
+            }
+            var m = new Mesh();
+            m.SetVertices(V); m.SetNormals(Nr); m.SetUVs(0, UV); m.SetTriangles(tris, 0);
+            m.RecalculateBounds();
+            return Persist(m, "CoyoteFrame");
         }
 
         // Block letters for the A / B buttons, centered on (0, 0), in meters. They are drawn here as geometry (no font is
@@ -328,7 +331,7 @@ namespace CoyotePanel.Editor
 
         // Merges everything into one mesh, keeping track of which vertices belong to each button,
         // and creates one click blendshape per button (sinks by PRESS_DEPTH and shrinks by PRESS_SCALE).
-        Mesh BuildStaticMesh(Mesh cube, Mesh prism, Mesh quad)
+        Mesh BuildStaticMesh(Mesh cube, Mesh quad)
         {
             var V = new List<Vector3>(); var N = new List<Vector3>(); var UV = new List<Vector2>();
             var subs = new[] { new List<int>(), new List<int>(), new List<int>() };
@@ -371,10 +374,6 @@ namespace CoyotePanel.Editor
                 group(row.p, add(cube, cp, Vector3.zero, bar, 1), cp);
                 group(row.p, add(cube, cp, Vector3.zero, barV, 1), cp);
             }
-            var cu = new Vector3(BTN_UP_X, ROW_F + 0.00225f, Z_RELIEF);
-            var cd = new Vector3(BTN_DN_X, ROW_F - 0.00225f, Z_RELIEF);
-            group(BS_UP, add(prism, cu, Vector3.zero, new Vector3(0.030f, 0.0255f, RELIEF_D), 1), cu);
-            group(BS_DN, add(prism, cd, new Vector3(0f, 0f, 180f), new Vector3(0.030f, 0.0255f, RELIEF_D), 1), cd);
 
             // the raised A and B (also gold, submesh 1): each channel's letter is its ZERO button
             foreach (var lt in new[] { new { y = ROW_A, n = BS_AZERO, l = LetterShape.A() }, new { y = ROW_B, n = BS_BZERO, l = LetterShape.B() } })
@@ -401,6 +400,37 @@ namespace CoyotePanel.Editor
                 group(lt.n, new Vector2Int(start, V.Count), c);
             }
 
+            // the pattern icons (also gold): what the power does over time. Constant = one solid block, breathing = it swells
+            // and fades, staccato = short separate taps
+            const float IW = PAT_ICON_W, IH = PAT_ICON_H;
+            for (int b = 0; b < PatternShapes.Length; b++)
+            {
+                var c = new Vector3(PAT_X[b], ROW_P + PAT_ICON_Y, Z_RELIEF);
+                int start = V.Count;
+                if (b == 0) add(cube, c, Vector3.zero, new Vector3(IW, IH, RELIEF_D), 1);
+                else if (b == 2)
+                    for (int k = 0; k < 7; k++)
+                        add(cube, c + new Vector3(IW * ((k + 0.2f) / 6.4f - 0.5f), 0f, 0f), Vector3.zero, new Vector3(IW / 16f, IH, RELIEF_D), 1);
+                else
+                {
+                    const int SEG = 32;     // two breaths
+                    System.Func<int, float> h = delegate (int k) { return 0.0006f + (IH / 2f - 0.0006f) * (0.5f - 0.5f * Mathf.Cos(4f * Mathf.PI * k / SEG)); };
+                    System.Func<int, float, float, Vector3> at = delegate (int k, float side, float z) { return c + new Vector3(IW * (k / (float)SEG - 0.5f), side * h(k), z); };
+                    const float F = -RELIEF_D / 2f, B = RELIEF_D / 2f;
+                    for (int k = 0; k < SEG; k++)
+                    {
+                        AddFlat(V, N, UV, subs[1], new[] { at(k, -1f, F), at(k + 1, -1f, F), at(k + 1, 1f, F), at(k, 1f, F) }, Vector3.back);
+                        foreach (var side in new[] { 1f, -1f })
+                        {
+                            var along = at(k + 1, side, F) - at(k, side, F);
+                            AddFlat(V, N, UV, subs[1], new[] { at(k, side, F), at(k + 1, side, F), at(k + 1, side, B), at(k, side, B) },
+                                    new Vector3(-along.y * side, along.x * side, 0f).normalized);
+                        }
+                    }
+                }
+                group(PatternShapes[b], new Vector2Int(start, V.Count), c);
+            }
+
             // submesh 2: the textured plate
             add(quad, Vector3.zero, Vector3.zero, new Vector3(PW, PH, 1f), 2);
 
@@ -411,7 +441,9 @@ namespace CoyotePanel.Editor
             mesh.subMeshCount = 3;
             for (int i = 0; i < 3; i++) mesh.SetTriangles(subs[i], i);
 
-            foreach (var name in new[] { BS_AMINUS, BS_APLUS, BS_BMINUS, BS_BPLUS, BS_DN, BS_UP, BS_AZERO, BS_BZERO })
+            var shapes = new List<string> { BS_AMINUS, BS_APLUS, BS_BMINUS, BS_BPLUS, BS_AZERO, BS_BZERO };
+            shapes.AddRange(PatternShapes);
+            foreach (var name in shapes)
             {
                 var deltas = new Vector3[V.Count];
                 var c = centers[name];

@@ -4,6 +4,30 @@ Every version has a number and its own [GitHub release](https://github.com/eduar
 `vMAJOR.MINOR.PATCH`). Old releases are never removed or replaced: a new version is a new release. The in-game panel for
 Unity (`unity/`) has its own version number, listed in [its changelog](unity/io.github.eduardomv13.coyote-panel/CHANGELOG.md).
 
+## Unreleased
+
+### New: remote control
+
+- **A link that lets somebody else give you shocks from their browser**, on a phone or a PC, with nothing to install and no account.
+  New *Remote control* tab: make the link, let each person in by name, see what they did, remove them, end the link.
+- Limits of its own (highest power, longest duration, pause between shocks, channels), enforced in this program. The ceiling, the rise
+  limit and STOP ALL apply as always. Off at every start; a link ends by itself after the time you choose.
+- Every command is signed with a secret that the site never gets. The site (page and relay) is in `remote/`, on Cloudflare's free plan;
+  anybody can run their own.
+- New dependency: `websockets`.
+- Tried with a real Coyote, and by another person from their own browser.
+
+### Also
+
+- **The avatar can choose the pattern.** New Int parameter `CoyotePattern`: 1 = constant, 2 = breathing, 3 = staccato (any other
+  number is ignored). The in-game panel has a button for each; the name can be changed in *Extras > VRChat OSC*.
+- A button that fails now says so at the bottom of the window and in the log (it used to fail silently).
+- `tools/send_test_osc.py --pattern breathing` sends it without VRChat.
+- The Unity panel has +40 sliders, a frequency slider, pattern buttons and bigger touch sensors: see
+  [its changelog](unity/io.github.eduardomv13.coyote-panel/CHANGELOG.md).
+
+472 automated tests (433 in 1.7.0).
+
 ## 1.7.0 (2026-12-13)
 
 ### Changed: a dropped link is recovered much faster, and the power goes on where it was

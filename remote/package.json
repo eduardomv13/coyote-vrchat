@@ -1,0 +1,13 @@
+{
+  "name": "coyote-remote",
+  "private": true,
+  "description": "The website and relay of the Coyote x VRChat remote control (Cloudflare Workers, free plan)",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

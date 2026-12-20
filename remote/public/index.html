@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0b">
+<meta name="robots" content="noindex">
+<title>Coyote remote</title>
+<meta name="description" content="Remote control for a DG-LAB Coyote, opened with an invitation link.">
+<link rel="icon" href="coyote.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <img src="coyote.png" alt="" width="44" height="44">
+    <div>
+      <h1>Coyote remote</h1>
+      <p id="owner">&nbsp;</p>
+    </div>
+    <span id="link" class="dot" role="status">Connecting…</span>
+  </header>
+
+  <section id="message" hidden>
+    <h2 id="message-title"></h2>
+    <p id="message-text"></p>
+  </section>
+
+  <form id="join" hidden>
+    <h2>Ask to join</h2>
+    <p>This controls a real device on a real person: your shocks are felt. They choose the limits, and they can stop
+      everything or remove you at any moment.</p>
+    <label for="name">Your name</label>
+    <input id="name" maxlength="20" autocomplete="nickname" required placeholder="So they know who is asking">
+    <label class="check"><input type="checkbox" id="agree" required>
+      <span>I am 18 or older, and this person agreed to let me do this</span></label>
+    <button class="gold" type="submit">Ask to join</button>
+  </form>
+
+  <section id="control" hidden>
+    <fieldset id="channels">
+      <legend>Channel</legend>
+      <div class="segments">
+        <label><input type="radio" name="ch" value="A"><span>A</span></label>
+        <label><input type="radio" name="ch" value="B"><span>B</span></label>
+        <label><input type="radio" name="ch" value="AB"><span>A + B</span></label>
+      </div>
+    </fieldset>
+    <div class="slider">
+      <label for="pct">Power</label><output id="pct-out" for="pct"></output>
+      <input type="range" id="pct" min="1" step="1">
+    </div>
+    <div class="slider">
+      <label for="sec">Duration</label><output id="sec-out" for="sec"></output>
+      <input type="range" id="sec" min="1" step="1">
+    </div>
+    <button id="shock" class="shock" type="button"><span id="shock-text">Shock</span><i id="bar"></i></button>
+    <button id="stop" class="stop" type="button">Stop the shock</button>
+    <p id="result" role="status" aria-live="polite">&nbsp;</p>
+    <p id="limits" class="dim"></p>
+  </section>
+
+  <footer>Made for <a href="https://github.com/eduardomv13/coyote-vrchat" rel="noopener noreferrer" target="_blank">Coyote × VRChat</a>.
+    Not affiliated with DG-LAB or VRChat.</footer>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

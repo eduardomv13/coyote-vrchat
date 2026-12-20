@@ -1,4 +1,4 @@
-// The FX animator controller of the panel: 17 layers, all with Write Defaults on, merged into the avatar by Modular Avatar.
+// The FX animator controller of the panel: 19 layers, all with Write Defaults on, merged into the avatar by Modular Avatar.
 //
 // Two things learned the hard way in VRChat, both respected below:
 //  * When animating a vector property you must animate ALL its components (material._MainTex_ST.x/y/z/w,
@@ -29,8 +29,9 @@ namespace CoyotePanel.Editor
             void I(string n, int d = 0) { c.AddParameter(new AnimatorControllerParameter { name = n, type = AnimatorControllerParameterType.Int, defaultInt = d }); }
             void B(string n) { c.AddParameter(new AnimatorControllerParameter { name = n, type = AnimatorControllerParameterType.Bool, defaultBool = false }); }
             F(P_A); F(P_B); F(P_STRA); F(P_STRB); F(P_VALA_F); F(P_VALB_F); F(P_FREQ_F); F(P_ONE, 1f); F(P_BOOSTA_F); F(P_BOOSTB_F);
-            I(P_FREQ, 50); I(P_VALA); I(P_VALB); I(P_BASEA); I(P_BASEB);
-            B(P_GRABA); B(P_GRABB); B(P_POSEA); B(P_POSEB); B(P_SHOW); B(P_ANCHOR); B(P_ZERO); B(P_STOP); B(P_ZEROA); B(P_ZEROB);
+            F(P_STRF); F(P_SQUF);
+            I(P_FREQ, 50); I(P_PATTERN, PATTERN_CONSTANT); I(P_VALA); I(P_VALB); I(P_BASEA); I(P_BASEB);
+            B(P_GRABA); B(P_GRABB); B(P_POSEA); B(P_POSEB); B(P_GRABF); B(P_POSEF); B(P_SHOW); B(P_ANCHOR); B(P_ZERO); B(P_STOP); B(P_ZEROA); B(P_ZEROB); B(P_CUTA); B(P_CUTB);
             foreach (var tb in AllButtons) { B(TouchSelf(tb)); B(TouchOthers(tb)); }
 
             // ---- mirror: synced Int -> local float (blend trees) and -> CoyoteA/B (OSC = value/200)
@@ -55,8 +56,8 @@ namespace CoyotePanel.Editor
             //      place) the stretch adds 0..BOOST_MAX to the value the channel had when it was grabbed; letting go gives
             //      that value back
             //      (every state that changes a value also writes CoyoteA/B itself, so the PC program hears it in the same frame)
-            TrackLayer(c, "CoyotePad_TrackA", P_GRABA, P_POSEA, P_STRA, P_VALA, P_BASEA, P_BOOSTA_F, P_A, TB_AZERO);
-            TrackLayer(c, "CoyotePad_TrackB", P_GRABB, P_POSEB, P_STRB, P_VALB, P_BASEB, P_BOOSTB_F, P_B, TB_BZERO);
+            TrackLayer(c, "CoyotePad_TrackA", P_GRABA, P_POSEA, P_STRA, P_VALA, P_BASEA, P_BOOSTA_F, P_A, TB_AZERO, P_CUTA);
+            TrackLayer(c, "CoyotePad_TrackB", P_GRABB, P_POSEB, P_STRB, P_VALB, P_BASEB, P_BOOSTB_F, P_B, TB_BZERO, P_CUTB);
 
             // ---- "Show panel": returns the panel to the hand (unlocks it from the world)
             {
@@ -68,15 +69,15 @@ namespace CoyotePanel.Editor
                 t = Link(rst, idle); t.AddCondition(AnimatorConditionMode.IfNot, 0, P_SHOW);
             }
 
-            // ---- -/+ buttons per channel (+-10 per touch); they do nothing while that channel's slider is held
-            StepLayer(c, "CoyotePad_StepA", TB_AMINUS, TB_APLUS, P_VALA, P_GRABA, P_POSEA, P_A);
-            StepLayer(c, "CoyotePad_StepB", TB_BMINUS, TB_BPLUS, P_VALB, P_GRABB, P_POSEB, P_B);
+            // ---- -/+ buttons per channel (+-10 per touch); they do nothing while that channel's slider is in somebody's hand
+            StepLayer(c, "CoyotePad_StepA", TB_AMINUS, TB_APLUS, P_VALA, P_BASEA, P_GRABA, P_POSEA, P_A, P_CUTA);
+            StepLayer(c, "CoyotePad_StepB", TB_BMINUS, TB_BPLUS, P_VALB, P_BASEB, P_GRABB, P_POSEB, P_B, P_CUTB);
 
             // ---- animated button click (blendshapes on the static mesh)
-            PressLayer(c, "CoyotePad_PressA", TB_AMINUS, TB_APLUS, BS_AMINUS, BS_APLUS);
-            PressLayer(c, "CoyotePad_PressB", TB_BMINUS, TB_BPLUS, BS_BMINUS, BS_BPLUS);
-            PressLayer(c, "CoyotePad_PressF", TB_DN, TB_UP, BS_DN, BS_UP);
-            PressLayer(c, "CoyotePad_PressZ", TB_AZERO, TB_BZERO, BS_AZERO, BS_BZERO);
+            PressLayer(c, "CoyotePad_PressA", new[] { TB_AMINUS, TB_APLUS }, new[] { BS_AMINUS, BS_APLUS });
+            PressLayer(c, "CoyotePad_PressB", new[] { TB_BMINUS, TB_BPLUS }, new[] { BS_BMINUS, BS_BPLUS });
+            PressLayer(c, "CoyotePad_PressZ", new[] { TB_AZERO, TB_BZERO }, new[] { BS_AZERO, BS_BZERO });
+            PressLayer(c, "CoyotePad_PressP", PatternButtons, PatternShapes);
 
             // ---- safety clamp at the ceiling (200)
             {
@@ -96,19 +97,12 @@ namespace CoyotePanel.Editor
                 t = Link(cb, idle); t.AddCondition(AnimatorConditionMode.Less, 201f, P_VALB);
             }
 
-            // ---- frequency: one touch = +-10 Hz, 10..100
-            {
-                var sm = Layer(c, "CoyotePad_Freq");
-                var idle = State(sm, "Idle", 0, 0);
-                var up = State(sm, "Up +10", 1, -1);
-                var dn = State(sm, "Down -10", 1, 1);
-                Driver(up, true).parameters.Add(Add(P_FREQ, 10f));
-                Driver(dn, true).parameters.Add(Add(P_FREQ, -10f));
-                foreach (var t in LinkOnTouch(idle, up, TB_UP)) t.AddCondition(AnimatorConditionMode.Less, 91f, P_FREQ);
-                LinkOffTouch(up, idle, TB_UP, TOUCH_DEBOUNCE);
-                foreach (var t in LinkOnTouch(idle, dn, TB_DN)) t.AddCondition(AnimatorConditionMode.Greater, 19f, P_FREQ);
-                LinkOffTouch(dn, idle, TB_DN, TOUCH_DEBOUNCE);
-            }
+            // ---- frequency slider: FREQ_MID at rest, FREQ_MAX at the right end, FREQ_MIN at the left end
+            FreqLayer(c, "CoyotePad_Freq");
+
+            // ---- the pattern buttons, and the bright frame around the pattern in use
+            PatternLayer(c, "CoyotePad_Pattern");
+            PatternLampLayer(c, "CoyotePad_PatternLamp");
 
             // ---- zero / stop: puts A and B at 0 on the panel
             {
@@ -166,11 +160,15 @@ namespace CoyotePanel.Editor
                 subs.Add(DigitsTree(c, "B_Digit_O", P_VALB_F, 'O', 200));
                 subs.Add(DigitsTree(c, "B_Digit_T", P_VALB_F, 'T', 200));
                 subs.Add(DigitsTree(c, "B_Digit_H", P_VALB_F, 'H', 200));
+                subs.Add(DigitsTree(c, "F_Digit_O", P_FREQ_F, 'O', 100));
                 subs.Add(DigitsTree(c, "F_Digit_T", P_FREQ_F, 'T', 100));
                 subs.Add(DigitsTree(c, "F_Digit_H", P_FREQ_F, 'H', 100));
-                // the thin marker shows the BOOST (0..BOOST_MAX) on the bar, whose printed scale is 0 ... +30
-                subs.Add(HandleTree(c, "A_Handle", P_BOOSTA_F, ROW_A));
-                subs.Add(HandleTree(c, "B_Handle", P_BOOSTB_F, ROW_B));
+                // the thin marker shows the BOOST (0..BOOST_MAX) on the bar, whose printed scale is 0 ... +40
+                var ends = new[] { BAR_X0, BAR_X1 };
+                subs.Add(HandleTree(c, "A_Handle", P_BOOSTA_F, ROW_A, ends, new[] { 0f, BOOST_MAX }));
+                subs.Add(HandleTree(c, "B_Handle", P_BOOSTB_F, ROW_B, ends, new[] { 0f, BOOST_MAX }));
+                // ... and the one of the frequency bar the frequency, whose scale has its middle at FREQ_MID
+                subs.Add(HandleTree(c, "F_Handle", P_FREQ_F, ROW_F, new[] { BAR_X0, BAR_MID, BAR_X1 }, new float[] { FREQ_MIN, FREQ_MID, FREQ_MAX }));
                 foreach (var bt in subs) root.AddChild(bt);
                 var ch = root.children;
                 for (int i = 0; i < ch.Length; i++) ch[i].directBlendParameter = P_ONE;
@@ -195,13 +193,17 @@ namespace CoyotePanel.Editor
         //                       grip adds nothing, whatever it does) --neither grabbed nor posed--> Idle
         //
         // Boost +k sets `val` = `baseVal` + k, so the value is never more than BOOST_MAX above what it was. An Animator
-        // condition can only compare a parameter with a constant (not "value + 30"), so every level has its own state, and each
+        // condition can only compare a parameter with a constant (not "value + 40"), so every level has its own state, and each
         // state jumps STRAIGHT to the state of the level where the grip is now (one frame, however far the grip moved): one
         // transition for "the stretch is in that level's range", and one for "the stretch is beyond it, but the next level would
         // pass 200". Letting go restores the remembered value instead of subtracting (so the ceiling clamp at 200 can never
         // make the value drift). `boostF` is a local float that always says the current boost: the thin marker follows it.
+        //
+        // A slider that is posed (locked in place) and not in anybody's hand leaves the -/+ buttons to StepLayer, which moves
+        // `baseVal` and `val` together. The boost only goes UP while the grip is grabbed: near 200 a lower base would
+        // otherwise make room for more boost and cancel every touch of -. `cut` (see StepLayer) takes CUT_STEP off the boost.
         static void TrackLayer(AnimatorController c, string name, string grabbed, string posed, string stretch, string val,
-                               string baseVal, string boostF, string osc, string zeroButton)
+                               string baseVal, string boostF, string osc, string zeroButton, string cut)
         {
             int steps = BOOST_MAX / BOOST_STEP;
             float span = STR_SRC_MAX - STR_SRC_MIN;
@@ -235,6 +237,7 @@ namespace CoyotePanel.Editor
                 if (k > 0) d.parameters.Add(Add(val, k * BOOST_STEP));
                 d.parameters.Add(SetV(boostF, k * BOOST_STEP));
                 d.parameters.Add(ToOsc(val, osc));
+                d.parameters.Add(SetV(cut, 0f));
             }
 
             foreach (var gate in new[] { grabbed, posed })
@@ -268,6 +271,11 @@ namespace CoyotePanel.Editor
                 {
                     t = Link(boost[k], lat); t.AddCondition(AnimatorConditionMode.If, 0, trigger);
                 }
+                if (k > 0)
+                {
+                    t = Link(boost[k], boost[Mathf.Max(0, k - CUT_STEP / BOOST_STEP)]);
+                    t.AddCondition(AnimatorConditionMode.If, 0, cut);
+                }
                 for (int j = steps; j > k; j--)   // up: once the stretch is clearly past where level j begins...
                 {
                     // ...but never above 200: a level is only reachable while base + boost stays at or below the ceiling (so the
@@ -276,12 +284,14 @@ namespace CoyotePanel.Editor
                     t.AddCondition(AnimatorConditionMode.Greater, begins(j) + hyst, stretch);
                     if (j < steps) t.AddCondition(AnimatorConditionMode.Less, begins(j + 1) + hyst, stretch);
                     t.AddCondition(AnimatorConditionMode.Less, 201f - BOOST_STEP * j, baseVal);
+                    t.AddCondition(AnimatorConditionMode.If, 0, grabbed);
                     if (j == steps) continue;
                     // beyond level j, but level j+1 would pass 200: j is the highest level that fits
                     t = Link(boost[k], boost[j]);
                     t.AddCondition(AnimatorConditionMode.Greater, begins(j + 1) + hyst, stretch);
                     t.AddCondition(AnimatorConditionMode.Less, 201f - BOOST_STEP * j, baseVal);
                     t.AddCondition(AnimatorConditionMode.Greater, 200f - BOOST_STEP * (j + 1), baseVal);
+                    t.AddCondition(AnimatorConditionMode.If, 0, grabbed);
                 }
                 for (int j = 0; j < k; j++)       // down: once it is clearly below where level j+1 begins
                 {
@@ -296,6 +306,46 @@ namespace CoyotePanel.Editor
                 t.AddCondition(AnimatorConditionMode.IfNot, 0, grabbed);
                 t.AddCondition(AnimatorConditionMode.IfNot, 0, posed);
             }
+        }
+
+        // The frequency slider. Its grip rests in the middle of the bar = FREQ_MID; while it is grabbed (or posed = locked in
+        // place) the frequency follows it, to FREQ_MAX at the right end (stretch) and FREQ_MIN at the left end (squish).
+        // Letting go puts it back in the middle, like the power sliders go back to the value from before.
+        //
+        //   Idle --grabbed or posed--> Center <--> Right 1 <-> Right 2 (copy the stretch every frame)
+        //                              Center <--> Left 1 <-> Left 2   (copy the squish every frame)
+        //   any of them --neither grabbed nor posed--> Release (FREQ_MID) --> Idle
+        static void FreqLayer(AnimatorController c, string name)
+        {
+            var sm = Layer(c, name);
+            var idle = State(sm, "Idle", 0, 0);
+            var center = State(sm, "Center", 1, 0);
+            var rel = State(sm, "Release", 1, 2);
+            Driver(center, true).parameters.Add(SetV(P_FREQ, FREQ_MID));
+            Driver(rel, true).parameters.Add(SetV(P_FREQ, FREQ_MID));
+            foreach (var gate in new[] { P_GRABF, P_POSEF }) Link(idle, center).AddCondition(AnimatorConditionMode.If, 0, gate);
+            System.Action<AnimatorState> letGo = delegate (AnimatorState s)
+            {
+                var t = Link(s, rel);
+                t.AddCondition(AnimatorConditionMode.IfNot, 0, P_GRABF);
+                t.AddCondition(AnimatorConditionMode.IfNot, 0, P_POSEF);
+            };
+            letGo(center);
+            foreach (var side in new[] { new { n = "Right ", p = P_STRF, end = FREQ_MAX, row = -1 }, new { n = "Left ", p = P_SQUF, end = FREQ_MIN, row = 1 } })
+            {
+                var s1 = State(sm, side.n + "1", 2, side.row);
+                var s2 = State(sm, side.n + "2", 3, side.row);
+                Link(center, s1).AddCondition(AnimatorConditionMode.Greater, STR_SRC_MIN, side.p);
+                foreach (var s in new[] { s1, s2 })
+                {
+                    Driver(s, true).parameters.Add(CopyRange(side.p, P_FREQ, STR_SRC_MIN, STR_SRC_MAX, FREQ_MID, side.end));
+                    letGo(s);
+                    Link(s, center).AddCondition(AnimatorConditionMode.Less, STR_SRC_MIN, side.p);
+                    // exit time 0 + zero duration = a valid every-frame loop (see the note at the top of the file)
+                    var loop = Link(s, s == s1 ? s2 : s1); loop.hasExitTime = true; loop.exitTime = 0f;
+                }
+            }
+            var back = Link(rel, idle); back.hasExitTime = true; back.exitTime = 0f;
         }
 
         // The ZERO button (the A / B letter): one touch puts the channel at 0 (value, remembered base and OSC) and raises `zeroParam`, which the PC
@@ -338,57 +388,126 @@ namespace CoyotePanel.Editor
             return t;
         }
 
-        // two neighboring buttons: Idle / A pressed / B pressed; each clip writes BOTH blendshapes
-        static void PressLayer(AnimatorController c, string name, string buttonA, string buttonB, string bsA, string bsB)
+        // neighboring buttons: Idle / one of them pressed; each clip writes ALL of the layer's blendshapes
+        static void PressLayer(AnimatorController c, string name, string[] buttons, string[] shapes)
         {
             string path = "Container/Content/Static3D";
             var sm = Layer(c, name);
-            System.Func<float, float, string, AnimationClip> clip = delegate (float a, float b, string n)
+            System.Func<int, string, AnimationClip> clip = delegate (int pressed, string n)
             {
-                return ConstClip(c, "Cp_" + name + "_" + n,
-                    Curve(path, typeof(SkinnedMeshRenderer), "blendShape." + bsA, a),
-                    Curve(path, typeof(SkinnedMeshRenderer), "blendShape." + bsB, b));
+                var curves = new CV[shapes.Length];
+                for (int i = 0; i < shapes.Length; i++)
+                    curves[i] = Curve(path, typeof(SkinnedMeshRenderer), "blendShape." + shapes[i], i == pressed ? 100f : 0f);
+                return ConstClip(c, "Cp_" + name + "_" + n, curves);
             };
-            var idle = State(sm, "Idle", 0, 0); idle.motion = clip(0f, 0f, "Idle");
-            var sa = State(sm, "Press " + bsA, 1, -1); sa.motion = clip(100f, 0f, "A");
-            var sb = State(sm, "Press " + bsB, 1, 1); sb.motion = clip(0f, 100f, "B");
-            foreach (var t in LinkOnTouch(idle, sa, buttonA)) t.duration = 0.04f;
-            foreach (var t in LinkOnTouch(idle, sb, buttonB)) t.duration = 0.04f;
-            LinkOffTouch(sa, idle, buttonA, 0f).duration = 0.08f;
-            LinkOffTouch(sb, idle, buttonB, 0f).duration = 0.08f;
+            var idle = State(sm, "Idle", 0, 0); idle.motion = clip(-1, "Idle");
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                var s = State(sm, "Press " + shapes[i], 1, 2 * i - 1); s.motion = clip(i, "" + "ABC"[i]);
+                foreach (var t in LinkOnTouch(idle, s, buttons[i])) t.duration = 0.04f;
+                LinkOffTouch(s, idle, buttons[i], 0f).duration = 0.08f;
+            }
+        }
+
+        // The pattern buttons: a touch writes the pattern's number to CoyotePattern, which the PC program reads. VRChat only
+        // sends a parameter when it CHANGES, so touching the pattern that is already lit (the program may be playing another
+        // one, chosen in its window) first writes 0, which the program ignores, and the number a moment later.
+        static void PatternLayer(AnimatorController c, string name)
+        {
+            var sm = Layer(c, name);
+            var idle = State(sm, "Idle", 0, 0);
+            for (int i = 0; i < PatternButtons.Length; i++)
+            {
+                int number = i + 1;
+                var set = State(sm, "Set " + number, 2, 2 * i);
+                var again = State(sm, "Again " + number, 1, 2 * i + 1);
+                Driver(set, true).parameters.Add(SetV(P_PATTERN, number));
+                Driver(again, true).parameters.Add(SetV(P_PATTERN, 0f));
+                foreach (var t in LinkOnTouch(idle, set, PatternButtons[i])) t.AddCondition(AnimatorConditionMode.NotEqual, number, P_PATTERN);
+                foreach (var t in LinkOnTouch(idle, again, PatternButtons[i])) t.AddCondition(AnimatorConditionMode.Equals, number, P_PATTERN);
+                var go = Link(again, set); go.hasExitTime = true; go.exitTime = TOUCH_DEBOUNCE;
+                LinkOffTouch(set, idle, PatternButtons[i], TOUCH_DEBOUNCE);
+            }
+        }
+
+        // the bright frame sits around the pattern in use (everyone sees it: CoyotePattern is synced); at 0 it stays where it is
+        static void PatternLampLayer(AnimatorController c, string name)
+        {
+            var sm = Layer(c, name);
+            var lamps = new AnimatorState[PAT_X.Length];
+            for (int i = 0; i < lamps.Length; i++)
+            {
+                lamps[i] = State(sm, "Lamp " + (i + 1), i, 0);
+                lamps[i].motion = ConstClip(c, "Cp_P_Lamp_" + (i + 1),
+                    Curve("Container/Content/P_Lamp", typeof(Transform), "m_LocalPosition.x", PAT_X[i]),
+                    Curve("Container/Content/P_Lamp", typeof(Transform), "m_LocalPosition.y", ROW_P),
+                    Curve("Container/Content/P_Lamp", typeof(Transform), "m_LocalPosition.z", Z_LAMP));
+            }
+            foreach (var from in lamps)
+                for (int i = 0; i < lamps.Length; i++)
+                    if (from != lamps[i]) Link(from, lamps[i]).AddCondition(AnimatorConditionMode.Equals, i + 1, P_PATTERN);
         }
 
         // -/+ : ONE step of +-10 per touch (limited to 0..200). No repeat while a finger stays on the button: a finger
         // resting on a button must not keep raising the power, so every further step needs a new touch.
-        // While the channel's slider is held (grabbed or posed) the buttons do nothing: the slider owns the value then and
-        // gives the old one back when it is let go.
-        static void StepLayer(AnimatorController c, string name, string minus, string plus, string val, string grabbed, string posed,
-                              string osc)
+        // While the channel's slider is in somebody's hand (grabbed) the buttons do nothing: the slider owns the value then and
+        // gives the old one back when it is let go. A touch that began while it was grabbed never counts, not even after it is
+        // let go (Blocked, until the fingers leave the buttons): the end of the bar is right next to the + button, and letting
+        // go there with a finger on it must not add a step.
+        // While the slider is only posed (locked in place, nobody holding it) the buttons work: they move the level underneath,
+        // `baseVal`, and the value with it, so the locked boost stays on top and letting go of the pose keeps the new level.
+        // - always lowers the power: with no level left under a locked boost, it takes CUT_STEP off the boost instead (Cut).
+        // (Every step moves `baseVal` too, also when the slider is free: it means nothing then, a grab sets it again, and a grab
+        // in the very same frame stays consistent.)
+        static void StepLayer(AnimatorController c, string name, string minus, string plus, string val, string baseVal,
+                              string grabbed, string posed, string osc, string cut)
         {
             var sm = Layer(c, name);
             var idle = State(sm, "Idle", 0, 0);
             var p = State(sm, "Plus", 1, -1);
             var m = State(sm, "Minus", 1, 1);
-            var dp = Driver(p, true);
-            dp.parameters.Add(Add(val, 10f));
-            dp.parameters.Add(ToOsc(val, osc));
-            var dm = Driver(m, true);
-            dm.parameters.Add(Add(val, -10f));
-            dm.parameters.Add(ToOsc(val, osc));
+            var less = State(sm, "Cut", 1, 2);
+            var blocked = State(sm, "Blocked", 2, 0);
+            Driver(idle, true).parameters.Add(SetV(cut, 0f));
+            foreach (var step in new[] { new { s = p, v = 10f }, new { s = m, v = -10f } })
+            {
+                var d = Driver(step.s, true);
+                d.parameters.Add(Add(val, step.v));
+                d.parameters.Add(Add(baseVal, step.v));
+                d.parameters.Add(ToOsc(val, osc));
+            }
+            Driver(less, true).parameters.Add(SetV(cut, 1f));
             foreach (var t in LinkOnTouch(idle, p, plus))
             {
                 t.AddCondition(AnimatorConditionMode.Less, 191f, val);
                 t.AddCondition(AnimatorConditionMode.IfNot, 0, grabbed);
-                t.AddCondition(AnimatorConditionMode.IfNot, 0, posed);
             }
-            foreach (var t in LinkOnTouch(idle, m, minus))
+            foreach (var t in LinkOnTouch(idle, m, minus))          // free: the value itself
             {
                 t.AddCondition(AnimatorConditionMode.Greater, 9f, val);
                 t.AddCondition(AnimatorConditionMode.IfNot, 0, grabbed);
                 t.AddCondition(AnimatorConditionMode.IfNot, 0, posed);
             }
+            foreach (var t in LinkOnTouch(idle, m, minus))          // locked: the level under the boost...
+            {
+                t.AddCondition(AnimatorConditionMode.Greater, 9f, baseVal);
+                t.AddCondition(AnimatorConditionMode.IfNot, 0, grabbed);
+                t.AddCondition(AnimatorConditionMode.If, 0, posed);
+            }
+            foreach (var t in LinkOnTouch(idle, less, minus))       // ... and, when there is none left, the boost
+            {
+                t.AddCondition(AnimatorConditionMode.Less, 10f, baseVal);
+                t.AddCondition(AnimatorConditionMode.IfNot, 0, grabbed);
+                t.AddCondition(AnimatorConditionMode.If, 0, posed);
+            }
+            foreach (var button in new[] { plus, minus })
+                foreach (var t in LinkOnTouch(idle, blocked, button)) t.AddCondition(AnimatorConditionMode.If, 0, grabbed);
             LinkOffTouch(p, idle, plus, TOUCH_DEBOUNCE);
             LinkOffTouch(m, idle, minus, TOUCH_DEBOUNCE);
+            LinkOffTouch(less, idle, minus, TOUCH_DEBOUNCE);
+            var free = LinkOffTouch(blocked, idle, plus, 0f);
+            free.AddCondition(AnimatorConditionMode.IfNot, 0, TouchSelf(minus));
+            free.AddCondition(AnimatorConditionMode.IfNot, 0, TouchOthers(minus));
         }
 
         // ---------------------------------------------------------------- display
@@ -446,22 +565,17 @@ namespace CoyotePanel.Editor
             return bt;
         }
 
-        // bar marker: x goes from BAR_X0 (boost 0) to BAR_X1 (boost BOOST_MAX); y and z FIXED in both clips (full vector)
-        static BlendTree HandleTree(AnimatorController c, string quad, string param, float row)
+        // bar marker: x is xs[i] when the parameter is at[i]; y and z FIXED in every clip (full vector)
+        static BlendTree HandleTree(AnimatorController c, string quad, string param, float row, float[] xs, float[] at)
         {
             string path = "Container/Content/" + quad;
-            var lo = ConstClip(c, "Cp_" + quad + "_Min",
-                Curve(path, typeof(Transform), "m_LocalPosition.x", BAR_X0),
-                Curve(path, typeof(Transform), "m_LocalPosition.y", row),
-                Curve(path, typeof(Transform), "m_LocalPosition.z", Z_NEEDLE));
-            var hi = ConstClip(c, "Cp_" + quad + "_Max",
-                Curve(path, typeof(Transform), "m_LocalPosition.x", BAR_X1),
-                Curve(path, typeof(Transform), "m_LocalPosition.y", row),
-                Curve(path, typeof(Transform), "m_LocalPosition.z", Z_NEEDLE));
             var bt = new BlendTree { name = quad, blendType = BlendTreeType.Simple1D, blendParameter = param, useAutomaticThresholds = false };
             AssetDatabase.AddObjectToAsset(bt, c);
-            bt.AddChild(lo, 0f);
-            bt.AddChild(hi, (float)BOOST_MAX);
+            for (int i = 0; i < xs.Length; i++)
+                bt.AddChild(ConstClip(c, "Cp_" + quad + "_" + i,
+                    Curve(path, typeof(Transform), "m_LocalPosition.x", xs[i]),
+                    Curve(path, typeof(Transform), "m_LocalPosition.y", row),
+                    Curve(path, typeof(Transform), "m_LocalPosition.z", Z_NEEDLE)), at[i]);
             return bt;
         }
 

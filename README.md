@@ -35,6 +35,8 @@ This software drives an **electro-stimulation device**. Use it responsibly:
   fires a random shock. It is off every time the program starts and has to be switched on in the window. Keep its power
   range low, and only switch it on among people you trust (see
   [Shock trigger](#shock-trigger-a-touch-on-the-shockosc-contact)).
+- **A remote control link lets other people shock you over the internet.** There is none until you make one. Send it only to people
+  you trust, keep its limits low, and end it when you are done (see [Remote control](#remote-control-a-link-for-other-people)).
 - Keep the **STOP ALL** button, the `CoyoteStop` parameter and the device's own physical controls within reach.
 - This is a hobby project provided **as is, with no warranty** (see [LICENSE](LICENSE)). You use it at your own risk.
 
@@ -57,14 +59,16 @@ an intensity ceiling, a latched emergency stop, and an optional watchdog. Detail
   either the frequency or the power. See [DPS penetration](#dps-penetration-sps3).
 - A window with **four tabs**: *Coyote settings*, *Shock contact*, *DPS penetration* and *Extras*.
 - Safety layer: an intensity ceiling for each channel, maximum rise speed, latched emergency stop, OSC watchdog, zero on (re)connect.
+- Optional **remote control**: a link that lets somebody you trust give shocks from their browser, on a phone or a PC, with nothing to
+  install. You let each person in and set the limits. See [Remote control](#remote-control-a-link-for-other-people).
 - Optional AI control through a localhost-only, token-protected API and an MCP server (Claude Code / Claude Desktop),
   with its own lower ceiling.
-- An optional **in-game control panel for your avatar** (sliders, buttons, frequency): a Unity package with a ready-made
+- An optional **in-game control panel for your avatar** (sliders, buttons, frequency, patterns): a Unity package with a ready-made
   prefab you drag onto your avatar and move wherever you like (Modular Avatar), or
   [have an AI assistant install it](unity/README.md#let-an-ai-assistant-install-it). It is a separate piece: see
   [unity/README.md](unity/README.md#quick-start-ready-made-prefab).
 - **One file to run**: `CoyoteVRChat.exe` (no Python needed), with its own logo. See [Install](#1-install).
-- 388 automated tests (protocol, Bluetooth with a simulated Coyote, send delay, OSC, API, MCP, interface logic, the
+- 472 automated tests (protocol, Bluetooth with a simulated Coyote, send delay, OSC, API, MCP, interface logic, the
   shock trigger, DPS, the packaging, and checks on the Unity package that do not need Unity).
 
 **Tested on:** Windows 11, a real Coyote 3.0, and VRChat on PC. The automated tests use a simulated Coyote. Other
@@ -139,7 +143,7 @@ itself, see [AI control](#6-ai-control-claude-code--claude-desktop)).
 ## 3. The window
 
 The header (Bluetooth, OSC, AI and shock-trigger status, and the **STOP ALL** button) is always visible. Under it there are
-four tabs:
+five tabs:
 
 | Tab | Panel | What it is for |
 |---|---|---|
@@ -151,6 +155,9 @@ four tabs:
 | | Contact triggers | The contacts (avatar parameters) that fire a shock and which channels each one fires; add as many as you like |
 | | Channel A shock / Channel B shock | For each channel: a lowest and a highest random power, and a lowest and a highest random duration (up to 30 s) |
 | | VRChat chatbox message | The message sent to the chatbox when a shock starts, how long it stays, the port, and a test button |
+| **Remote control** | Remote control link | Make, copy and end the link, how long it works, and the name shown on the page |
+| | People | Who asks to join (*Let in* / *Refuse*), who is in (*Remove*), and what they did |
+| | Remote limits | The highest power and the longest duration of a remote shock, the pause between shocks, and the channels |
 | **DPS penetration** | DPS penetration control | Off / distance → frequency / distance → power, which channels, and what is being sent |
 | | Distance → frequency / → power | The two ends of each mode |
 | | Sockets on your avatar | The sockets seen, how close each one is, and the channel(s) it drives |
@@ -177,6 +184,7 @@ from the sliders, VRChat or the AI.
 | `CoyoteB` | float 0–1 (or int/bool) | same, channel B |
 | `CoyoteStop` | bool | `true` triggers the same emergency stop as the window (stays latched until you re-enable it) |
 | `CoyoteFreq` | **int**, Hz (1–100) | frequency of **both** channels at once. Only integers count: `0` and floats are ignored (a parameter that is not initialized yet arrives as 0 and must not drop the frequency to 1 Hz). Values above 100 become 100 |
+| `CoyotePattern` | **int** | the pattern: `1` constant, `2` breathing, `3` staccato. Any other number is ignored |
 | `CoyoteZeroA` / `CoyoteZeroB` | bool | `true` puts that channel at 0 at once (level, ramp and shock), whatever set it |
 | `CoyoteDPS/<socket>/Sock`, `/Pen`, `/Root` | float 0–1 | the [DPS](#dps-penetration-sps3) sensors of one socket |
 | `ShockOsc/_all` | bool | a touch on the avatar's contact: fires shocks on **both channels** if the [shock trigger](#shock-trigger-a-touch-on-the-shockosc-contact) is switched on (the name is compared ignoring upper/lower case; more contacts can be added in the window) |
@@ -275,6 +283,33 @@ Two modes (it always starts **Off**; the panel keeps choosing the values, DPS on
 The ceilings, the rise limit, the zero buttons and STOP ALL apply as usual. If VRChat stops sending (30 s by default) or
 you change avatar, every socket counts as disconnected. **Not yet tried in VRChat with a second player.**
 
+### Remote control: a link for other people
+
+Somebody else can give you shocks from their browser. They need nothing but the link: no program, no account, no VRChat.
+
+1. On the **Remote control** tab, set the limits: the highest power (30 % by default), the longest duration (5 s) and the pause
+   between shocks (5 s).
+2. Click **Create remote link**. It is copied: paste it to the person.
+3. They open it, type a name and ask to join. The program rings and shows the name: click **Let in**.
+4. They choose the channel, the power and the duration, and press **Shock**. **End it** (or closing the program) ends everything.
+
+How it is kept safe:
+
+- **Everything is decided in this program, on your PC**: the limits, the pause, who is in. The site only passes messages. On top of
+  the remote limits the channel's ceiling, the rise limit and STOP ALL apply, and nothing fires while the Coyote is not connected.
+- One tap is one shock, with its end set on your PC: if the internet drops, the shock still ends on time.
+- A link works for one hour by default (15 minutes to 12 hours) and dies when you end it. A new link never opens an old one. Somebody you
+  removed cannot come back on the same link with that browser.
+- The secret of the link is in the part after the `#`, which is never sent to the site, and every command is signed with it.
+- The chatbox message says the power and the duration, never the name somebody typed.
+
+**Whoever gets the link can ask to join**, also if your friend passes it on. The name is whatever they type, so if you are not sure who
+it is, ask them somewhere else before you let them in.
+
+The site runs on Cloudflare's free plan, under the author's account, with no promise that it is always up. You can
+[run your own](remote/README.md). The site sees your IP address while the link is open, and the one of whoever opens it, as any site does;
+neither of you sees the other's.
+
 ### Testing without VRChat
 
 With the program open, send fake avatar parameters from another terminal:
@@ -284,6 +319,7 @@ python tools/send_test_osc.py --a 0.05            # channel A at 5% of the ceili
 python tools/send_test_osc.py --a 0.05 --b 0.05 --freq 60
 python tools/send_test_osc.py --stop              # emergency stop
 python tools/send_test_osc.py --shock             # touches the ShockOsc/_all contact (needs the shock trigger switched on)
+python tools/send_test_osc.py --pattern breathing # a pattern button on the panel (constant, breathing, staccato)
 python tools/send_test_osc.py --zero A            # channel A's ZERO button on the panel
 python tools/send_test_osc.py --dps               # a fake partner's plug moving into the Pussy socket and out (pick a DPS mode first)
 python tools/send_test_osc.py --a 0 --b 0         # back to zero
@@ -450,6 +486,8 @@ build_exe.bat                builds CoyoteVRChat.exe (PyInstaller, recipe in coy
 assets/                      the logo (coyote.ico, coyote.png); tools/make_icon.py draws it
 tools/send_test_osc.py       sends fake VRChat OSC parameters to the program
 tools/smoke_test.py          end-to-end check of the source or a built .exe (simulated Coyote, local API, MCP)
+tools/test_remote_site.py    end-to-end check of the remote control through its site (simulated Coyote)
+remote/                      the remote control site: page and relay (Cloudflare Workers), with its guide
 docs/AVATAR_SETUP.md         adding the parameters and a menu to a VRChat avatar
 unity/                       Unity package: a hand-held control panel for your avatar (Modular Avatar), with its guide
 coyote_vrc/
@@ -459,6 +497,7 @@ coyote_vrc/
   patterns.py                the 8 patterns
   osc.py                     OSC reader (UDP) and sender (VRChat chatbox)
   shock.py                   the ShockOSC-contact trigger: random power, timing, chatbox message
+  remote.py                  the remote control: link, people, limits, signatures
   api.py / mcp_server.py     bridge for the AI
   engine.py                  wires everything together
   gui.py                     the window

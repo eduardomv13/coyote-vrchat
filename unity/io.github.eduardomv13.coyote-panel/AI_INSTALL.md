@@ -186,4 +186,4 @@ right hand: *Tools > Coyote Panel > Options window...*, set *Hand* to Right, the
 | "needs a Humanoid rig" / no hand bone | Model import settings > Rig > Humanoid, with the lower arm and hand mapped. |
 | The plate faces the wrong way or is turned | Rigs without finger bones assume a T-pose with the palms down. Use `o.flipFacing`, `o.rollDegrees`, or `o.frameMode = CoyotePanel.Editor.FrameMode.BoneAxes` with `o.palmAxis` and `o.fingersAxis` (the hand bone's local axes). |
 | Check says there are two panels | Keep one: they would both write `CoyoteA`/`CoyoteB`. |
-| Touch buttons too sensitive or too hard to press in game | Change the *radius* of the 16 contact receivers under `Container/Content` (prefab overrides), or use *Custom build* in the options window with other *Touch radius* / *Touch height* values. |
+| Touch buttons too sensitive or too hard to press in game | Change the *radius* of the 18 contact receivers under `Container/Content` (prefab overrides), or use *Custom build* in the options window with other *Touch size* / *Touch reach* values. |

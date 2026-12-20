@@ -216,6 +216,29 @@ class OscIntegration(EngineCase):
         self.assertTrue(wait_for(lambda: self.freq("A") == 30.0))
         self.assertEqual(self.target("A"), 0.0)
 
+    def pattern(self):
+        return self.engine.control.snapshot()["pattern"]["name"]
+
+    def test_pattern_parameter_chooses_the_pattern_of_the_panel_button(self):
+        for number, name in ((2, "breathing"), (3, "staccato"), (1, "const")):
+            self.send(osc.encode_message("/avatar/parameters/CoyotePattern", number))
+            self.assertTrue(wait_for(lambda: self.pattern() == name), name)
+
+    def test_pattern_parameter_ignores_everything_else(self):
+        self.send(osc.encode_message("/avatar/parameters/CoyotePattern", 3))
+        self.assertTrue(wait_for(lambda: self.pattern() == "staccato"))
+        for value in (0, 4, -1, 99, 2.0, True):
+            self.send(osc.encode_message("/avatar/parameters/CoyotePattern", value))
+        self.send(osc.encode_message("/avatar/parameters/CoyoteFreq", 33))       # sent last: when it is in, so were the others
+        self.assertTrue(wait_for(lambda: self.freq("A") == 33.0))
+        self.assertEqual(self.pattern(), "staccato")
+
+    def test_touching_the_lit_pattern_button_takes_over_from_the_window(self):
+        self.engine.control.set_pattern("heartbeat")        # chosen in the window; the panel still shows Constant
+        self.send(osc.encode_message("/avatar/parameters/CoyotePattern", 0),
+                  osc.encode_message("/avatar/parameters/CoyotePattern", 1))
+        self.assertTrue(wait_for(lambda: self.pattern() == "const"))
+
     def test_custom_parameter_names(self):
         self.settings.osc_param_a = "Meu/Slider1"
         self.send(osc.encode_message("/avatar/parameters/Meu/Slider1", 0.25))

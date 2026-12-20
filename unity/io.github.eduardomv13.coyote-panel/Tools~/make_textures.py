@@ -42,17 +42,20 @@ INSET = (0, 0, 0, 255)
 TRACK = (44, 44, 44, 255)
 
 # ---- layout (meters, panel frame; MUST match the C# builder) ----
-PW, PH = 0.50, 0.34
+PW, PH = 0.50, 0.356
 PPM = 2500
-W, H = int(PW * PPM), int(PH * PPM)
-ROW_A, ROW_B, ROW_F, TITLE_Y = 0.075, -0.015, -0.105, 0.145
+W, H = round(PW * PPM), round(PH * PPM)
+ROW_A, ROW_B, ROW_F, ROW_P = 0.137, 0.047, -0.043, -0.133
 BAR_X0, BAR_X1 = -0.12, 0.08
 MINUS_X, PLUS_X, PAD_R = -0.155, 0.115, 0.024
 DIG_X = [0.165, 0.195, 0.225]
-FDIG_X = [-0.045, -0.015, 0.015]
 CELL_W, CELL_H = 0.028, 0.044
-BTN_DN_X, BTN_UP_X, BTN_R = -0.13, 0.14, 0.03
 ZERO_X, ZERO_R = -0.216, 0.024
+PAT_X = [-0.158, 0, 0.158]
+PAT_W, PAT_H, PAT_CORNER = 0.142, 0.056, 0.010
+BOOST_SCALE = ("0", "+10", "+20", "+30", "+40")
+FREQ_SCALE = ("10", "30", "50", "75", "100")      # Hz: 50 in the middle, where the grip rests
+PAT_LABEL_Y = -0.015        # the printed name below the button's center (the icon above it is a 3D relief)
 
 
 def px(x, y):
@@ -67,8 +70,9 @@ img = Image.new("RGBA", (W, H), BG)
 d = ImageDraw.Draw(img)
 d.rounded_rectangle([4, 4, W - 5, H - 5], radius=30, fill=PANEL, outline=GOLD, width=9)
 
-tx, ty = px(0, TITLE_Y)
-d.text((tx, ty), "DGLAB COYOTE 3.0", font=font(0.034), fill=GOLD, anchor="mm")
+# the name: tiny, in the top left corner (a tenth of the size it had up to 0.4.0)
+tx, ty = px(-PW / 2 + 0.013, PH / 2 - 0.0105)
+d.text((tx, ty), "DGLAB COYOTE 3.0", font=font(0.0034), fill=GOLD, anchor="lm")
 
 
 def inset(cx, cy, w, h):
@@ -89,22 +93,24 @@ def pad(cx, cy, r, plus):
         d.line([a, b], fill=GOLD_HI, width=9)
 
 
+def bar(y, labels):
+    """A slider: the track with the scale under it (labels at equal distances) and the box of the number on the right."""
+    x0, y0 = px(BAR_X0, y + 0.008)
+    x1, y1 = px(BAR_X1, y - 0.008)
+    d.rounded_rectangle([x0, y0, x1, y1], radius=14, fill=TRACK, outline=GOLD, width=3)
+    for i, t in enumerate(labels):
+        xm = BAR_X0 + (BAR_X1 - BAR_X0) * i / (len(labels) - 1)
+        d.line([px(xm, y - 0.014), px(xm, y - 0.024)], fill=GOLD, width=4)
+        d.text(px(xm, y - 0.033), t, font=font(0.014), fill=GOLD, anchor="mm")
+    inset(sum(DIG_X) / 3, y, CELL_W * 3 + 0.006, CELL_H + 0.006)
+
+
 def row_bar(y):
     zero_button(y)
     pad(MINUS_X, y, PAD_R, False)
     pad(PLUS_X, y, PAD_R, True)
-    x0, y0 = px(BAR_X0, y + 0.008)
-    x1, y1 = px(BAR_X1, y - 0.008)
-    d.rounded_rectangle([x0, y0, x1, y1], radius=14, fill=TRACK, outline=GOLD, width=3)
-    # the bar is a BOOST on top of the level set with the -/+ buttons (0 ... +30), not the level itself: ticks every +10
-    for i in range(4):
-        xm = BAR_X0 + (BAR_X1 - BAR_X0) * i / 3
-        d.line([px(xm, y - 0.014), px(xm, y - 0.024)], fill=GOLD, width=4)
-    for i, t in ((0, "0"), (1, "+10"), (2, "+20"), (3, "+30")):
-        xm = BAR_X0 + (BAR_X1 - BAR_X0) * i / 3
-        tx_, ty_ = px(xm, y - 0.033)
-        d.text((tx_, ty_), t, font=font(0.014), fill=GOLD, anchor="mm")
-    inset(sum(DIG_X) / 3, y, CELL_W * 3 + 0.006, CELL_H + 0.006)
+    # the bar is a BOOST on top of the level set with the -/+ buttons (0 ... +40), not the level itself
+    bar(y, BOOST_SCALE)
 
 
 def zero_button(y):
@@ -119,29 +125,15 @@ def zero_button(y):
 row_bar(ROW_A)
 row_bar(ROW_B)
 
-# frequency
-inset((FDIG_X[0] + FDIG_X[2]) / 2, ROW_F, CELL_W * 3 + 0.006, CELL_H + 0.006)
-# (the frequency's ones digit is a quad like the other digits, so nothing is drawn for it here)
-hx, hy = px(0.075, ROW_F)
-d.text((hx, hy), "Hz", font=font(0.028), fill=GOLD, anchor="mm")
+# frequency: a slider like the others, without buttons
+bar(ROW_F, FREQ_SCALE)
+d.text(px((ZERO_X + MINUS_X) / 2, ROW_F), "Hz", font=font(0.028), fill=GOLD, anchor="mm")
 
-
-def button(cx, cy, up):
-    x0, y0 = px(cx - BTN_R, cy + BTN_R)
-    x1, y1 = px(cx + BTN_R, cy - BTN_R)
-    d.ellipse([x0, y0, x1, y1], fill=INSET, outline=GOLD, width=5)
-    s = BTN_R * 0.5
-    if up:
-        pts = [px(cx, cy + s), px(cx - s, cy - s * 0.7), px(cx + s, cy - s * 0.7)]
-    else:
-        pts = [px(cx, cy - s), px(cx - s, cy + s * 0.7), px(cx + s, cy + s * 0.7)]
-    d.polygon(pts, fill=GOLD_HI)
-    tx_, ty_ = px(cx, cy - BTN_R - 0.012)
-    d.text((tx_, ty_), "+10" if up else "-10", font=font(0.014), fill=GOLD, anchor="mm")
-
-
-button(BTN_DN_X, ROW_F, False)
-button(BTN_UP_X, ROW_F, True)
+# patterns: the box and the name; the icon is a 3D relief and the bright frame of the one in use a 3D ring (PanelAssets.cs)
+for cx, name in zip(PAT_X, ("CONSTANT", "BREATHING", "STACCATO")):
+    d.rounded_rectangle([px(cx - PAT_W / 2, ROW_P + PAT_H / 2), px(cx + PAT_W / 2, ROW_P - PAT_H / 2)],
+                        radius=int(PAT_CORNER * PPM), fill=INSET, outline=GOLD, width=4)
+    d.text(px(cx, ROW_P + PAT_LABEL_Y), name, font=font(0.014), fill=GOLD, anchor="mm")
 
 img.save(os.path.join(OUT, "CoyotePlate.png"))
 

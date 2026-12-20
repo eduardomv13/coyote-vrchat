@@ -8,6 +8,7 @@
 // OSC contract with the PC program (coyote-vrchat):
 //   CoyoteA / CoyoteB : float 0-1 (= panel value / 200)    CoyoteFreq : int Hz (1-100, default 50)    CoyoteStop : bool
 //   CoyoteZeroA / CoyoteZeroB : bool, true = that channel to 0 right now (the A / B letter buttons, "ZERO")
+//   CoyotePattern : int, 1 = constant (default), 2 = breathing, 3 = staccato; 0 is ignored
 using System.Collections.Generic;
 using nadena.dev.modular_avatar.core;
 using UnityEditor;
@@ -205,30 +206,35 @@ namespace CoyotePanel.Editor
             // boost marker (animated by CoyotePad/BoostA_f|BoostB_f, 0..BOOST_MAX) - NOT grabbable
             Mesh2(content, "A_Handle", assets.cube, assets.matNeedle, new Vector3(BAR_X0, ROW_A, Z_NEEDLE), new Vector3(NEEDLE_W, NEEDLE_H, NEEDLE_D));
             Mesh2(content, "B_Handle", assets.cube, assets.matNeedle, new Vector3(BAR_X0, ROW_B, Z_NEEDLE), new Vector3(NEEDLE_W, NEEDLE_H, NEEDLE_D));
+            // the marker of the frequency bar (animated by CoyotePad/Freq_f, FREQ_MIN..FREQ_MAX)
+            Mesh2(content, "F_Handle", assets.cube, assets.matNeedle, new Vector3(BAR_MID, ROW_F, Z_NEEDLE), new Vector3(NEEDLE_W, NEEDLE_H, NEEDLE_D));
             for (int i = 0; i < 3; i++)
             {
                 Mesh2(content, "A_Digit_" + "HTO"[i], assets.quad, assets.matDigit, new Vector3(DIG_X[i], ROW_A, Z_FACE), new Vector3(CELL_W, CELL_H, 1f));
                 Mesh2(content, "B_Digit_" + "HTO"[i], assets.quad, assets.matDigit, new Vector3(DIG_X[i], ROW_B, Z_FACE), new Vector3(CELL_W, CELL_H, 1f));
+                Mesh2(content, "F_Digit_" + "HTO"[i], assets.quad, assets.matDigit, new Vector3(DIG_X[i], ROW_F, Z_FACE), new Vector3(CELL_W, CELL_H, 1f));
             }
-            for (int i = 0; i < 3; i++)   // F_Digit_O stays fixed on the material's "0" (frequency is always a multiple of 10)
-                Mesh2(content, "F_Digit_" + "HTO"[i], assets.quad, assets.matDigit, new Vector3(FDIG_X[i], ROW_F, Z_FACE), new Vector3(CELL_W, CELL_H, 1f));
+
+            // the bright frame around the pattern in use (moved by the CoyotePad_PatternLamp layer)
+            Mesh2(content, "P_Lamp", assets.frame, assets.matNeedle, new Vector3(PAT_X[0], ROW_P, Z_LAMP), Vector3.one);
 
             // PhysBone grips: stretch when grabbed (one long bone per grip, see the note in PanelLayout.cs)
-            AddGrip(content, "A_Grip", ROW_A, PFX_A, assets.cube, assets.matGold);
-            AddGrip(content, "B_Grip", ROW_B, PFX_B, assets.cube, assets.matGold);
+            AddGrip(content, "A_Grip", ROW_A, BAR_X0 + PB_REST, PB_MAX_STRETCH, 0f, PFX_A, assets.cube, assets.matGold);
+            AddGrip(content, "B_Grip", ROW_B, BAR_X0 + PB_REST, PB_MAX_STRETCH, 0f, PFX_B, assets.cube, assets.matGold);
+            AddGrip(content, "F_Grip", ROW_F, BAR_MID, PB_HALF_TRAVEL, PB_HALF_TRAVEL, PFX_F, assets.cube, assets.matGold);
             // Touch buttons: contact receivers fed by the avatars' fingertips. Every finger counts: the wearer's (both hands)
             // and other players'. With o.excludeHoldingHand the wearer's holding hand is left out.
             string selfTag = !o.excludeHoldingHand ? "Finger" : (o.hand == PanelHand.Left ? "FingerR" : "FingerL");
-            float tz = -o.touchHeight;      // the viewer is at -Z, so "in front of the plate" is negative
-            float tr = o.touchRadius;
-            AddTouch(content, "A_Minus", new Vector3(MINUS_X, ROW_A, tz), TB_AMINUS, selfTag, tr);
-            AddTouch(content, "A_Plus", new Vector3(PLUS_X, ROW_A, tz), TB_APLUS, selfTag, tr);
-            AddTouch(content, "B_Minus", new Vector3(MINUS_X, ROW_B, tz), TB_BMINUS, selfTag, tr);
-            AddTouch(content, "B_Plus", new Vector3(PLUS_X, ROW_B, tz), TB_BPLUS, selfTag, tr);
-            AddTouch(content, "F_Down", new Vector3(BTN_DN_X, ROW_F, tz), TB_DN, selfTag, tr);
-            AddTouch(content, "F_Up", new Vector3(BTN_UP_X, ROW_F, tz), TB_UP, selfTag, tr);
-            AddTouch(content, "A_Zero", new Vector3(ZERO_X, ROW_A, tz), TB_AZERO, selfTag, tr);
-            AddTouch(content, "B_Zero", new Vector3(ZERO_X, ROW_B, tz), TB_BZERO, selfTag, tr);
+            var pad = new Vector2(PAD_R, PAD_R); var zero = new Vector2(ZERO_R, ZERO_R);
+            AddTouch(content, "A_Minus", MINUS_X, ROW_A, pad, TB_AMINUS, selfTag, o);
+            AddTouch(content, "A_Plus", PLUS_X, ROW_A, pad, TB_APLUS, selfTag, o);
+            AddTouch(content, "B_Minus", MINUS_X, ROW_B, pad, TB_BMINUS, selfTag, o);
+            AddTouch(content, "B_Plus", PLUS_X, ROW_B, pad, TB_BPLUS, selfTag, o);
+            AddTouch(content, "A_Zero", ZERO_X, ROW_A, zero, TB_AZERO, selfTag, o);
+            AddTouch(content, "B_Zero", ZERO_X, ROW_B, zero, TB_BZERO, selfTag, o);
+            var names = new[] { "P_Constant", "P_Breathing", "P_Staccato" };
+            for (int i = 0; i < names.Length; i++)
+                AddTouch(content, names[i], PAT_X[i], ROW_P, new Vector2(PAT_W / 2f, PAT_H / 2f), PatternButtons[i], selfTag, o);
         }
 
         /// <summary>The Modular Avatar side: the FX controller, the parameters and the "Coyote" menu. Returns the (still
@@ -249,6 +255,7 @@ namespace CoyotePanel.Editor
                 Par(P_A, ParameterSyncType.Float, true, 0f),
                 Par(P_B, ParameterSyncType.Float, true, 0f),
                 Par(P_FREQ, ParameterSyncType.Int, false, 50f),
+                Par(P_PATTERN, ParameterSyncType.Int, false, PATTERN_CONSTANT),
                 Par(P_STOP, ParameterSyncType.Bool, true, 0f),
                 Par(P_ZEROA, ParameterSyncType.Bool, true, 0f),
                 Par(P_ZEROB, ParameterSyncType.Bool, true, 0f),
@@ -339,13 +346,15 @@ namespace CoyotePanel.Editor
             return g;
         }
 
-        // A slider grip: one long PhysBone bone lying along the bar. Its root is PB_ROOT_DISTANCE to the left of the bar and
-        // its tip (carrying the knob) rests PB_REST from the bar's minimum end; grabbing and pulling toward the right
-        // stretches it (_Stretch 0-1). Because the bone is long, only the SIDEWAYS part of a pull counts (see PanelLayout.cs).
-        static void AddGrip(GameObject parent, string name, float row, string prefix, Mesh knobMesh, Material knobMat)
+        // A slider grip: one long PhysBone bone lying along the bar. Its root is PB_ROOT_DISTANCE to the left of where its tip
+        // (carrying the knob) rests; grabbing and pulling toward the right stretches it (_Stretch 0-1), pulling toward the left
+        // squishes it (_Squish 0-1; the power sliders rest at the left end and have no squish). Because the bone is long, only
+        // the SIDEWAYS part of a pull counts (see PanelLayout.cs).
+        static void AddGrip(GameObject parent, string name, float row, float restX, float maxStretch, float maxSquish, string prefix,
+                            Mesh knobMesh, Material knobMat)
         {
             var root = Child(parent, name);
-            root.transform.localPosition = new Vector3(BAR_X0 + PB_REST - PB_ROOT_DISTANCE, row, Z_PB);
+            root.transform.localPosition = new Vector3(restX - PB_ROOT_DISTANCE, row, Z_PB);
             var tip = Child(root, "Tip");
             tip.transform.localPosition = new Vector3(PB_ROOT_DISTANCE, 0f, 0f);
             Mesh2(tip, "Knob", knobMesh, knobMat, Vector3.zero, new Vector3(KNOB_W, KNOB_H, KNOB_D));
@@ -369,36 +378,43 @@ namespace CoyotePanel.Editor
             var pf = pb.poseFilter; pf.allowSelf = true; pf.allowOthers = true; pb.poseFilter = pf;
             pb.grabMovement = 1f;
             pb.snapToHand = false;
-            pb.maxStretch = PB_MAX_STRETCH;
-            pb.maxSquish = 0f;                // a pull toward the root changes nothing
+            pb.maxStretch = maxStretch;
+            pb.maxSquish = maxSquish;         // 0: a pull toward the root changes nothing
             pb.stretchMotion = 0f;
             pb.isAnimated = false;
             pb.resetWhenDisabled = true;     // hiding/showing the panel resets the simulation
             pb.parameter = prefix;
         }
 
-        // A touch button: two sphere contact receivers on the same spot, both local only (they cost nothing in the
-        // avatar's performance rank) and both "Constant" (the bool is on while a fingertip is inside).
+        // A touch button: two contact receivers on the same spot, both local only (they cost nothing in the avatar's
+        // performance rank) and both "Constant" (the bool is on while a fingertip is inside). `half` is half the width and
+        // height of the printed button; the sensor is a sphere, or a lying capsule for a wide button, that crosses the plate
+        // at the button's edge and reaches o.touchReach in front of it (see TOUCH_FILL in PanelLayout.cs).
         //   Self   : the wearer's own fingers (tag "Finger" = both hands; the holding hand's side is left out when asked to)
         //   Others : any finger ("Finger") of another player
         // They are two receivers, not one, only so that the wearer's tag set can differ from the others'.
-        static void AddTouch(GameObject parent, string name, Vector3 pos, string button, string selfTag, float radius)
+        static void AddTouch(GameObject parent, string name, float x, float y, Vector2 half, string button, string selfTag, CoyotePanelOptions o)
         {
+            float across = half.y * TOUCH_FILL * o.touchSize;       // how far the sensor extends on the plate's surface
+            float radius = (across * across + o.touchReach * o.touchReach) / (2f * o.touchReach);
+            float length = half.x > half.y ? 2f * ((half.x - half.y) * o.touchSize + radius) : 0f;      // 0 = a sphere
             var g = Child(parent, name);
-            g.transform.localPosition = pos;
-            AddReceiver(g, "Self", TouchSelf(button), selfTag, true, false, radius);
-            AddReceiver(g, "Others", TouchOthers(button), "Finger", false, true, radius);
+            g.transform.localPosition = new Vector3(x, y, radius - o.touchReach);       // the viewer is at -Z: + is behind the plate
+            AddReceiver(g, "Self", TouchSelf(button), selfTag, true, false, radius, length);
+            AddReceiver(g, "Others", TouchOthers(button), "Finger", false, true, radius, length);
         }
 
-        static void AddReceiver(GameObject parent, string name, string parameter, string tag, bool allowSelf, bool allowOthers, float radius)
+        static void AddReceiver(GameObject parent, string name, string parameter, string tag, bool allowSelf, bool allowOthers,
+                                float radius, float length)
         {
             var g = Child(parent, name);
             var r = g.AddComponent<VRCContactReceiver>();
             r.rootTransform = g.transform;
-            r.shapeType = ContactBase.ShapeType.Sphere;
+            r.shapeType = length > 0f ? ContactBase.ShapeType.Capsule : ContactBase.ShapeType.Sphere;
             r.radius = radius;
+            if (length > 0f) r.height = length;
             r.position = Vector3.zero;
-            r.rotation = Quaternion.identity;
+            r.rotation = length > 0f ? Quaternion.Euler(0f, 0f, 90f) : Quaternion.identity;     // a capsule lies along its Y axis
             r.collisionTags = new List<string> { tag };
             r.receiverType = ContactReceiver.ReceiverType.Constant;
             r.parameter = parameter;

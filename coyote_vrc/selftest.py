@@ -72,6 +72,13 @@ def run(scan_seconds: float = 3.0) -> int:
         _line("FAIL", f"tkinter could not be loaded: {exc!r}")
         failed = True
 
+    try:
+        from websockets.sync import client  # noqa: F401
+        _line("ok", "websockets (the remote control)")
+    except Exception as exc:
+        _line("FAIL", f"websockets (the remote control) could not be loaded: {exc!r}")
+        failed = True
+
     ok, text = _bluetooth_scan(scan_seconds)
     _line("ok" if ok else ("FAIL" if ok is False else "warn"), text)
     failed |= ok is False

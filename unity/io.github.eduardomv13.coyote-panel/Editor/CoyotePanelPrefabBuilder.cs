@@ -49,6 +49,7 @@ namespace CoyotePanel.Editor
                     cube = Publish(fresh.cube, parts),
                     quad = Publish(fresh.quad, parts),
                     statics = Publish(fresh.statics, parts),
+                    frame = Publish(fresh.frame, parts),
                     matPlate = Publish(fresh.matPlate, parts),
                     matDigit = Publish(fresh.matDigit, parts),
                     matBody = Publish(fresh.matBody, parts),
