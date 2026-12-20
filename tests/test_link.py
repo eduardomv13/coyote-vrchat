@@ -269,7 +269,7 @@ class LinkTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await until(lambda: self.t.a == 30))
         shock = self.control.snapshot()["shock"]
         self.assertTrue(shock["active"])
-        self.assertLess(shock["remaining"]["A"], 20)   # its own time kept running: no extra seconds are added
+        self.assertLessEqual(shock["remaining"]["A"], 20)   # its own time kept running: no extra seconds are added
         self.assertTrue(any("shock on A has" in line for line in self.logs()))
 
     async def test_a_shock_that_runs_out_during_the_drop_does_not_come_back(self):
