@@ -12,7 +12,7 @@ Examples (run from the project folder, with the program open):
   python tools/send_test_osc.py --dps Mouth --seconds 20
 
 Values are the same ones the avatar sends: CoyoteA / CoyoteB are floats 0..1 (1 = the configured ceiling),
-CoyoteFreq is an int in Hz (1..100), CoyotePattern an int (1, 2 or 3) and CoyoteStop is a bool; --shock sends the bool ShockOsc/_all on and then off,
+CoyoteFreq is an int in Hz (1..200), CoyotePattern an int (1, 2 or 3) and CoyoteStop is a bool; --shock sends the bool ShockOsc/_all on and then off,
 like someone touching and letting go of the avatar's contact. --dps sends the readings of the DPS sensors
 (CoyoteDPS/<socket>/Pen and /Root) as another player's 18 cm plug would: from 10 cm outside, all the way in, held, and
 out again. Choose a DPS mode in the window first. Start low: this really drives the device.
@@ -38,7 +38,7 @@ def main(argv=None) -> int:
     ap.add_argument("--port", type=int, default=9001)
     ap.add_argument("--a", type=float, help="CoyoteA, float 0..1")
     ap.add_argument("--b", type=float, help="CoyoteB, float 0..1")
-    ap.add_argument("--freq", type=int, help="CoyoteFreq, int Hz (1..100)")
+    ap.add_argument("--freq", type=int, help="CoyoteFreq, int Hz (1..200)")
     ap.add_argument("--pattern", choices=list(PATTERNS), help="CoyotePattern: " + ", ".join(f"{n} = {v}" for n, v in PATTERNS.items()))
     ap.add_argument("--stop", action="store_true", help="CoyoteStop = true (emergency stop)")
     ap.add_argument("--shock", action="store_true", help="touch the ShockOsc/_all contact (on, then off)")

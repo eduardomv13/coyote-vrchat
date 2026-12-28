@@ -51,11 +51,13 @@ namespace CoyotePanel.Editor
         public const float PB_GRIP_RADIUS = 0.020f;    // grab radius of the grip
         public const float PB_PULL = 0.6f;             // force back to rest on release
 
-        // The frequency grip rests in the MIDDLE of its bar (FREQ_MID), so it goes both ways: pulling right stretches the same
-        // kind of long bone, pulling left squishes it. VRChat reports each as 0-1 of its maximum, reached at the end of the bar.
-        public const float BAR_MID = (BAR_X0 + BAR_X1) / 2f;
-        public const float PB_HALF_TRAVEL = (BAR_X1 - BAR_X0) / 2f / PB_ROOT_DISTANCE;   // Max Stretch and Max Squish of that grip
-        public const int FREQ_MIN = 10, FREQ_MID = 50, FREQ_MAX = 100;                   // Hz: left end, middle (at rest), right end
+        // The frequency bar is linear from FREQ_MIN (left end) to FREQ_MAX (right end). Its grip rests at FREQ_REST, near the left
+        // end, so it goes both ways: pulling right stretches the same kind of long bone, pulling left squishes it. VRChat reports
+        // each as 0-1 of its maximum, reached at that end of the bar.
+        public const int FREQ_MIN = 10, FREQ_REST = 50, FREQ_MAX = 200;                  // Hz
+        public const float FREQ_REST_X = BAR_X0 + (BAR_X1 - BAR_X0) * (FREQ_REST - FREQ_MIN) / (FREQ_MAX - FREQ_MIN);
+        public const float PB_FREQ_STRETCH = (BAR_X1 - FREQ_REST_X) / PB_ROOT_DISTANCE;  // Max Stretch and Max Squish of that grip
+        public const float PB_FREQ_SQUISH = (FREQ_REST_X - BAR_X0) / PB_ROOT_DISTANCE;
 
         // Touch buttons: VRChat contact receivers fed by the avatars' own fingertip senders (tags "Finger...").
         // A sensor covers its printed button, but reaches only a little in front of the plate (a big sphere centered ON the
@@ -64,6 +66,7 @@ namespace CoyotePanel.Editor
         // fingertip's own radius, about 6 mm, covers the rest) and its top is CoyotePanelOptions.touchReach in front of it.
         public const float TOUCH_FILL = 0.75f;
         public const float TOUCH_DEBOUNCE = 0.1f;      // seconds a press lasts at least (contact chatter must not add steps)
+        public const float PATTERN_HOLD = 1.25f;          // seconds a finger must stay on a pattern button before the pattern changes
 
         // The slider is a temporary BOOST on top of the value that was set with the -/+ buttons: pulling the grip all the
         // way adds BOOST_MAX, in steps of BOOST_STEP, and letting go gives back the value the channel had when the grip was
@@ -77,6 +80,11 @@ namespace CoyotePanel.Editor
         // about 0.058 and the full boost one of about 0.951: a small forward pull or hand jitter does not move the value, and
         // grabbing without pulling does not change it
         public const float STR_SRC_MIN = 0.03f, STR_SRC_MAX = 0.97f;
+
+        // The "Size" radial in the menu scales Container (the whole panel and, on a custom build, its distance from the hand):
+        // SIZE_MIN at 0 %, the size it was placed with in Unity at 50 %, SIZE_MAX at 100 %.
+        public const float SIZE_MIN = 0.5f, SIZE_MAX = 2f;
+        public const float SIZE_DEFAULT = 0.5f;        // radial position of size x1
     }
 
     internal static class Names
@@ -84,7 +92,7 @@ namespace CoyotePanel.Editor
         public const string RootName = "Coyote Panel";
 
         // OSC contract with the PC program (coyote-vrchat): CoyoteA/CoyoteB float 0-1 (= value/200),
-        // CoyoteFreq int Hz (1-100, default 50), CoyoteStop bool, CoyoteZeroA/CoyoteZeroB bool (true = that channel to 0 now),
+        // CoyoteFreq int Hz (1-200, default 50), CoyoteStop bool, CoyoteZeroA/CoyoteZeroB bool (true = that channel to 0 now),
         // CoyotePattern int (1 = constant, 2 = breathing, 3 = staccato; 0 = nothing, the program ignores it).
         public const string P_A = "CoyoteA", P_B = "CoyoteB", P_FREQ = "CoyoteFreq", P_STOP = "CoyoteStop";
         public const string P_ZEROA = "CoyoteZeroA", P_ZEROB = "CoyoteZeroB";
@@ -123,6 +131,7 @@ namespace CoyotePanel.Editor
         public static string TouchOthers(string button) { return button + "_TouchOthers"; }
         public const string P_SHOW = "CoyotePad/Show", P_ANCHOR = "CoyotePad/Anchor", P_ZERO = "CoyotePad/Zero";
         public const string P_ONE = "CoyotePad/One";
+        public const string P_SIZE = "CoyotePad/Size";     // the menu's radial, 0-1 (synced, so everyone sees the same size)
 
         // click blendshapes on the static mesh
         public const string BS_AMINUS = "Press_AMinus", BS_APLUS = "Press_APlus", BS_BMINUS = "Press_BMinus", BS_BPLUS = "Press_BPlus";

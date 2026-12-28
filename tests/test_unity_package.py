@@ -14,6 +14,8 @@ import sys
 import unittest
 from pathlib import Path
 
+from coyote_vrc import protocol, remote
+
 ROOT = Path(__file__).resolve().parents[1]
 PKG = ROOT / "unity" / "io.github.eduardomv13.coyote-panel"
 LAYOUT_CS = PKG / "Editor" / "PanelLayout.cs"
@@ -151,10 +153,13 @@ class LayoutMatchesTextureScript(unittest.TestCase):
 
     def test_the_frequency_scale_is_the_slider(self):
         cs = LAYOUT_CS.read_text(encoding="utf-8")
-        lo, mid, hi = (cs_int(cs, n) for n in ("FREQ_MIN", "FREQ_MID", "FREQ_MAX"))
-        self.assertEqual((lo, mid, hi), (10, 50, 100))
-        self.assertEqual(py_constants(TEXTURE_PY)["FREQ_SCALE"],
-                         tuple(str(v) for v in (lo, (lo + mid) // 2, mid, (mid + hi) // 2, hi)))
+        lo, rest, hi = (cs_int(cs, n) for n in ("FREQ_MIN", "FREQ_REST", "FREQ_MAX"))
+        self.assertEqual((lo, rest, hi), (10, 50, 200))
+        self.assertEqual((lo, hi), (remote.MIN_HZ, remote.MAX_HZ), "the page of the remote control has the same range")
+        self.assertEqual(hi, protocol.MAX_HZ)
+        scale = py_constants(TEXTURE_PY)["FREQ_SCALE"]
+        self.assertEqual((scale[0], scale[-1]), (str(lo), str(hi)))
+        self.assertIn(str(rest), scale)
 
 
 class TouchSensors(unittest.TestCase):

@@ -10,7 +10,7 @@ from pathlib import Path
 from coyote_vrc.ble import SimulatedTransport
 from coyote_vrc.control import ControlError
 from coyote_vrc.engine import Engine
-from coyote_vrc.remote import RemoteControl, clean_name, room_of, sign
+from coyote_vrc.remote import MAX_HZ, MIN_HZ, RemoteControl, clean_name, room_of, sign
 from coyote_vrc.settings import DEFAULT_REMOTE_URL, Settings, load_settings, save_settings
 
 FOX, OWL = "f" * 32, "b" * 32
@@ -107,9 +107,10 @@ class Page:
         until(lambda: self.nonce)
         self.send({"t": "ask", "name": name, "who": self.who})
 
-    def shock(self, ch="AB", pct=20, s=3):
+    def shock(self, ch="AB", pct=20, s=3, **each):
+        """The message of the page for program 1.8.0 or, with A=/B=, the one with each channel's own settings."""
         before = len(self.results)
-        self.send({"t": "shock", "ch": ch, "pct": pct, "s": s})
+        self.send({"t": "shock", "id": 7, "c": each} if each else {"t": "shock", "ch": ch, "pct": pct, "s": s})
         until(lambda: len(self.results) > before, 1)
         return self.results[-1] if len(self.results) > before else None
 
@@ -395,14 +396,80 @@ class Limits(RemoteCase):
 
     def test_the_page_follows_the_limits_and_the_shock(self):
         st = self.page.state
-        self.assertEqual((st["max_pct"], st["max_s"], st["pause"], st["run"], st["wait"]), (30, 5, 5, 0, 0))
+        idle = {"run": 0, "wait": 0, "hz": 50}
+        self.assertEqual((st["v"], st["max_pct"], st["max_s"], st["pause"], st["hz"], st["c"]), (2, 30, 5, 5, True, {"A": idle, "B": idle}))
         self.engine.configure_remote(remote_max_pct=12, remote_max_s=2)
         self.assertTrue(until(lambda: (self.page.state["max_pct"], self.page.state["max_s"]) == (12, 2)))
-        self.page.shock(s=2)
-        self.assertTrue(until(lambda: self.page.state["run"] > 1))
-        self.assertTrue(6 < self.page.state["wait"] <= 7)
+        self.page.shock("B", s=2)
+        self.assertTrue(until(lambda: self.page.state["c"]["B"]["run"] > 1))
+        self.assertTrue(6 < self.page.state["c"]["B"]["wait"] <= 7)
+        self.assertEqual(self.page.state["c"]["A"], idle)
         self.clock.extra += 3
-        self.assertTrue(until(lambda: self.page.state["run"] == 0 and 3 < self.page.state["wait"] <= 4))
+        self.assertTrue(until(lambda: self.page.state["c"]["B"]["run"] == 0 and 3 < self.page.state["c"]["B"]["wait"] <= 4))
+
+    # ---- each channel on its own
+    def hz(self, ch):
+        return self.control.step(0.1).freq["AB".index(ch)]
+
+    def test_each_channel_has_its_own_power_duration_and_frequency(self):
+        usual = self.hz("A")
+        res = self.page.shock(A={"pct": 10, "s": 1, "hz": 100}, B={"pct": 30, "s": 5, "hz": 10})
+        self.assertEqual((res["ok"], res["id"]), (True, 7))
+        self.assertEqual(res["text"], "Done: A 10% for 1 s at 100 Hz, B 30% for 5 s at 10 Hz")
+        self.assertEqual(self.levels(), [20, 60])
+        self.assertEqual((self.hz("A"), self.hz("B")), ([10] * 4, [100] * 4))       # the protocol's period: 1000 / Hz, in ms
+        self.clock.extra += 2
+        self.assertEqual(self.levels(), [0, 60])
+        self.assertEqual((self.hz("A"), self.hz("B")), (usual, [100] * 4))           # A has its own frequency again
+        self.assertEqual(self.control.snapshot()["channels"]["B"]["freq_hz"], 50)    # the panel's value never changed
+
+    def test_one_channel_does_not_wait_for_the_other(self):
+        self.assertTrue(self.page.shock(A={"pct": 10, "s": 3, "hz": 50})["ok"])
+        self.assertTrue(self.page.shock(B={"pct": 20, "s": 1, "hz": 50})["ok"])
+        self.assertEqual(self.levels(), [20, 40])
+        self.assertFalse(self.page.shock(A={"pct": 10, "s": 1})["ok"])
+        self.clock.extra += 6.5                                       # B: 1 + 5 s are over; A: 3 + 5 s are not
+        res = self.page.shock(A={"pct": 10, "s": 1}, B={"pct": 10, "s": 1})
+        self.assertEqual((res["ok"], res["text"]), (False, "Too soon: wait for the pause on A"))
+        self.assertEqual(self.levels(), [0, 0])                       # both or none
+        self.assertTrue(self.page.shock(B={"pct": 10, "s": 1})["ok"])
+
+    def test_the_limits_hold_for_each_channel(self):
+        res = self.page.shock(A={"pct": 999, "s": 999, "hz": 9999}, B={"pct": -5, "s": 0, "hz": -1})
+        self.assertEqual(res["text"], "Done: A 30% for 5 s at 200 Hz, B 1% for 1 s at 10 Hz")
+        self.assertEqual(self.levels(), [60, 2])
+        self.assertEqual(self.hz("A"), [5] * 4)                       # 200 Hz = 5 ms
+
+    def test_a_gigantic_number_is_only_a_big_number(self):
+        res = self.page.shock(A={"pct": 10 ** 400, "s": 10 ** 400, "hz": 10 ** 400}, B={"pct": -10 ** 400, "s": 1})
+        self.assertEqual(res["text"], "Done: A 30% for 5 s at 200 Hz, B 1% for 1 s")
+
+    def test_tapping_stop_does_not_push_the_history_out(self):
+        self.page.shock("A", 20, 3)
+        for _ in range(50):
+            self.page.send({"t": "stop"})
+        self.assertTrue(until(lambda: self.levels() == [0, 0]))
+        time.sleep(0.3)
+        texts = [t for _, t in self.engine.remote.status()["events"]]
+        self.assertEqual(sum("stopped the shock" in t for t in texts), 1, texts)
+        self.assertTrue(any("asks to join" in t for t in texts), texts)
+
+    def test_the_owner_can_keep_the_frequency(self):
+        self.engine.configure_remote(remote_hz=False)
+        self.assertTrue(until(lambda: self.page.state["hz"] is False))
+        usual = self.hz("A")
+        self.assertEqual(self.page.shock(A={"pct": 10, "s": 1, "hz": 100})["text"], "Done: A 10% for 1 s")
+        self.assertEqual(self.hz("A"), usual)
+
+    def test_malformed_channels_do_nothing(self):
+        for each in ({}, [], "AB", {"C": {"pct": 5, "s": 1}}, {"A": 5}, {"A": {"pct": 5}}, {"A": {"pct": 5, "s": 1}, "B": None},
+                     {"A": {"pct": "5", "s": 1}}):
+            before = len(self.page.results)
+            self.page.send({"t": "shock", "c": each})
+            self.assertTrue(until(lambda: len(self.page.results) > before), each)
+            self.assertFalse(self.page.results[-1]["ok"], each)
+        self.assertEqual(self.levels(), [0, 0])
+        self.assertTrue(self.page.shock(A={"pct": 5, "s": 1, "hz": "fast"})["ok"])     # only the frequency makes no sense: the usual one
 
     def test_the_chatbox_gets_the_numbers_but_never_a_name(self):
         self.page.shock("A", 20, 3)
@@ -436,6 +503,8 @@ class RemoteSettings(unittest.TestCase):
             self.assertIn(f"e.code === {code}", page)
         self.assertIn("X-Host-Key", worker)
         self.assertIn("`${nonce}\\n${n}\\n${b}`", page)            # what sign() signs
+        html = (remote / "public" / "index.html").read_text(encoding="utf-8")
+        self.assertIn(f'min="{MIN_HZ}" max="{MAX_HZ}"', html)
         self.assertNotRegex(page, r"innerHTML|insertAdjacentHTML|document\.write|eval\(")
 
 

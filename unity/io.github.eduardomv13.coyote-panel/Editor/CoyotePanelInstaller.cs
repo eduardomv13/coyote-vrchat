@@ -6,7 +6,7 @@
 // Re-running it deletes the previous panel (custom or prefab) and rebuilds everything from scratch.
 //
 // OSC contract with the PC program (coyote-vrchat):
-//   CoyoteA / CoyoteB : float 0-1 (= panel value / 200)    CoyoteFreq : int Hz (1-100, default 50)    CoyoteStop : bool
+//   CoyoteA / CoyoteB : float 0-1 (= panel value / 200)    CoyoteFreq : int Hz (1-200, default 50)    CoyoteStop : bool
 //   CoyoteZeroA / CoyoteZeroB : bool, true = that channel to 0 right now (the A / B letter buttons, "ZERO")
 //   CoyotePattern : int, 1 = constant (default), 2 = breathing, 3 = staccato; 0 is ignored
 using System.Collections.Generic;
@@ -207,7 +207,7 @@ namespace CoyotePanel.Editor
             Mesh2(content, "A_Handle", assets.cube, assets.matNeedle, new Vector3(BAR_X0, ROW_A, Z_NEEDLE), new Vector3(NEEDLE_W, NEEDLE_H, NEEDLE_D));
             Mesh2(content, "B_Handle", assets.cube, assets.matNeedle, new Vector3(BAR_X0, ROW_B, Z_NEEDLE), new Vector3(NEEDLE_W, NEEDLE_H, NEEDLE_D));
             // the marker of the frequency bar (animated by CoyotePad/Freq_f, FREQ_MIN..FREQ_MAX)
-            Mesh2(content, "F_Handle", assets.cube, assets.matNeedle, new Vector3(BAR_MID, ROW_F, Z_NEEDLE), new Vector3(NEEDLE_W, NEEDLE_H, NEEDLE_D));
+            Mesh2(content, "F_Handle", assets.cube, assets.matNeedle, new Vector3(FREQ_REST_X, ROW_F, Z_NEEDLE), new Vector3(NEEDLE_W, NEEDLE_H, NEEDLE_D));
             for (int i = 0; i < 3; i++)
             {
                 Mesh2(content, "A_Digit_" + "HTO"[i], assets.quad, assets.matDigit, new Vector3(DIG_X[i], ROW_A, Z_FACE), new Vector3(CELL_W, CELL_H, 1f));
@@ -221,7 +221,7 @@ namespace CoyotePanel.Editor
             // PhysBone grips: stretch when grabbed (one long bone per grip, see the note in PanelLayout.cs)
             AddGrip(content, "A_Grip", ROW_A, BAR_X0 + PB_REST, PB_MAX_STRETCH, 0f, PFX_A, assets.cube, assets.matGold);
             AddGrip(content, "B_Grip", ROW_B, BAR_X0 + PB_REST, PB_MAX_STRETCH, 0f, PFX_B, assets.cube, assets.matGold);
-            AddGrip(content, "F_Grip", ROW_F, BAR_MID, PB_HALF_TRAVEL, PB_HALF_TRAVEL, PFX_F, assets.cube, assets.matGold);
+            AddGrip(content, "F_Grip", ROW_F, FREQ_REST_X, PB_FREQ_STRETCH, PB_FREQ_SQUISH, PFX_F, assets.cube, assets.matGold);
             // Touch buttons: contact receivers fed by the avatars' fingertips. Every finger counts: the wearer's (both hands)
             // and other players'. With o.excludeHoldingHand the wearer's holding hand is left out.
             string selfTag = !o.excludeHoldingHand ? "Finger" : (o.hand == PanelHand.Left ? "FingerR" : "FingerL");
@@ -267,6 +267,8 @@ namespace CoyotePanel.Editor
                 Par(P_ANCHOR, ParameterSyncType.Bool, false, 0f),
                 // local only
                 Par(P_ZERO, ParameterSyncType.Bool, true, 0f),
+                // size of the panel: everyone sees it, and it is the one setting VRChat remembers (it moves no power)
+                Par(P_SIZE, ParameterSyncType.Float, false, SIZE_DEFAULT, true),
             };
 
             // menu: a "Coyote" submenu in the root menu
@@ -284,6 +286,7 @@ namespace CoyotePanel.Editor
             showItem.isSynced = true; showItem.isSaved = false; showItem.isDefault = false;
             var toggle = show.AddComponent<ModularAvatarObjectToggle>();
 
+            MenuRadial(menu, "Size", P_SIZE);
             MenuToggle(menu, "Lock in world", P_ANCHOR, true);
             MenuButton(menu, "Zero channels", P_ZERO);
             MenuButton(menu, "STOP", P_STOP);
@@ -299,6 +302,16 @@ namespace CoyotePanel.Editor
             it.PortableControl.Parameter = param;
             it.PortableControl.Value = 1f;
             it.isSynced = synced; it.isSaved = false; it.isDefault = false;
+        }
+
+        static void MenuRadial(GameObject menu, string name, string param)
+        {
+            var g = Child(menu, name);
+            var it = g.AddComponent<ModularAvatarMenuItem>();
+            it.PortableControl.Type = PortableControlType.RadialPuppet;
+            it.PortableControl.Parameter = "";                       // nothing is switched while the radial is open
+            it.PortableControl.SubParameters = System.Collections.Immutable.ImmutableList.Create(param);
+            it.isSynced = true; it.isSaved = true; it.isDefault = false;
         }
 
         static void MenuButton(GameObject menu, string name, string param)
@@ -424,7 +437,7 @@ namespace CoyotePanel.Editor
             r.minVelocity = 0f;
         }
 
-        static ParameterConfig Par(string name, ParameterSyncType type, bool localOnly, float def)
+        static ParameterConfig Par(string name, ParameterSyncType type, bool localOnly, float def, bool saved = false)
         {
             return new ParameterConfig
             {
@@ -435,7 +448,7 @@ namespace CoyotePanel.Editor
                 syncType = type,
                 localOnly = localOnly,
                 defaultValue = def,
-                saved = false,
+                saved = saved,
                 hasExplicitDefaultValue = true,
             };
         }

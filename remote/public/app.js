@@ -11,9 +11,10 @@ const memory = (() => {     // private windows may refuse to store anything
 
 let ws = null, key = null, nonce = null, counter = 0, retry = 1000;
 let state = null;           // the last "state" from the PC program
-let readyAt = 0, shockEnds = 0, shockFrom = 0, answerTimer = 0;
+let sent = 0;               // number of the last shock asked for: its answer carries it
 let asked = false;          // this person asked to join, so a reconnection asks again by itself
 let over = false;           // the link is finished: do not reconnect
+let parked = false;         // the site gave this page's place away while the form was open: it connects again when the form is sent
 
 const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const sign = async (text) => hex(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(text)));
@@ -58,10 +59,13 @@ function connect() {
   socket.onmessage = (e) => { if (ws === socket && e.data !== "pong") receive(e.data); };
   socket.onclose = (e) => {
     if (ws !== socket || over) return;
+    const refused = state?.you === "refused";
     nonce = null; state = null;
     if (e.code === 4001) return finish("The link was closed", "The person ended the remote control, or its time is up. Ask for a new link to continue.");
     if (e.code === 4002) return finish("This link is full", "Too many people have it open right now. Try again later.");
     if (e.code === 4003) return finish("You were removed", "The person removed you from the remote control.");
+    if (e.code === 4005 && refused) { over = true; return dot("bad", "Closed"); }      // "Not this time" stays on the screen
+    if (e.code === 4005 && !asked) { parked = true; return dot("warn", "Not joined"); }
     dot("bad", "Reconnecting…");
     paint();
     setTimeout(connect, retry);
@@ -82,14 +86,20 @@ function receive(text) {
     dot("ok", "Connected");
     if (asked) ask(); else { show("join"); }
   } else if (m.t === "state") {
-    const now = performance.now();
     state = m;
-    readyAt = now + 1000 * (m.wait || 0);
-    if (m.run > 0) { if (shockEnds <= now) shockFrom = now; shockEnds = now + 1000 * m.run; } else shockEnds = 0;
+    if (m.you === "allowed") for (const ch of "AB") {
+      // program 1.8.0 (no "v") has one shock and one pause for both channels
+      const one = m.c?.[ch] || { run: m.run, wait: m.wait };
+      const c = channels[ch], now = performance.now();
+      if (one.run > 0) { if (c.ends <= now) c.from = now; c.ends = now + 1000 * one.run; } else c.ends = 0;
+      c.ready = now + 1000 * (one.wait || 0);
+      if (one.hz && !c.hzTouched) c.hz.value = one.hz;
+    }
     paint();
   } else if (m.t === "result") {
-    clearTimeout(answerTimer);
     result(m.text, m.ok ? "ok" : "bad");
+    for (const ch of "AB") if (!m.id || channels[ch].asked === m.id) channels[ch].asked = 0;
+    tick();
   }
 }
 
@@ -113,72 +123,148 @@ $("join").addEventListener("submit", (e) => {
   e.preventDefault();
   if (!$("name").value.trim()) return $("name").focus();
   memory?.setItem("coyote-name", $("name").value.trim());
-  ask();
+  if (parked) { parked = false; asked = true; connect(); }      // it asks as soon as the program says hello
+  else ask();
   message("Waiting for an answer", "They see your name on their PC and have to let you in.");
 });
 
-// ---------------------------------------------------------------- the controls
-function chosen() { return document.querySelector("input[name=ch]:checked")?.value || ""; }
+// ---------------------------------------------------------------- a dial: three quarters of a circle around a number
+const R = 46, CX = 60, CY = 56, START = 135, SWEEP = 270;       // degrees, clockwise from the right
+const point = (deg) => [CX + R * Math.cos(deg * Math.PI / 180), CY + R * Math.sin(deg * Math.PI / 180)];
+
+class Dial {
+  constructor(box, name, unit, changed) {
+    box.append($("dial").content.cloneNode(true));
+    this.box = box; this.input = box.querySelector("input"); this.changed = changed;
+    this.input.setAttribute("aria-label", name);
+    box.querySelector(".name").textContent = name.split(", ").pop();
+    box.querySelector(".unit").textContent = unit;
+    const [x0, y0] = point(START), [x1, y1] = point(START + SWEEP);
+    for (const path of box.querySelectorAll("path")) path.setAttribute("d", `M ${x0} ${y0} A ${R} ${R} 0 1 1 ${x1} ${y1}`);
+    this.input.addEventListener("input", () => { this.draw(); changed(); });
+    const ring = box.querySelector(".grab");
+    ring.addEventListener("pointerdown", (e) => { ring.setPointerCapture(e.pointerId); this.drag(e, true); });
+    ring.addEventListener("pointermove", (e) => { if (ring.hasPointerCapture(e.pointerId)) this.drag(e, false); });
+  }
+  get value() { return Number(this.input.value); }
+  set value(v) { this.input.value = v; this.draw(); }
+  set max(v) { this.input.max = v; this.draw(); }             // a value above the new maximum moves down by itself
+  get share() { const min = Number(this.input.min), max = Number(this.input.max); return max > min ? (this.value - min) / (max - min) : 1; }
+  drag(e, first) {
+    const box = this.box.querySelector("svg").getBoundingClientRect(), scale = 120 / box.width;
+    const angle = Math.atan2((e.clientY - box.top) * scale - CY, (e.clientX - box.left) * scale - CX) * 180 / Math.PI;
+    let turn = (angle - START + 720) % 360;
+    if (turn > SWEEP) turn = turn > SWEEP + (360 - SWEEP) / 2 ? 0 : SWEEP;       // the gap at the bottom: the nearer end
+    const share = turn / SWEEP;
+    if (!first && Math.abs(share - this.share) > 0.5) return;  // pulled across the gap: never jump from one end to the other
+    const min = Number(this.input.min), max = Number(this.input.max), v = Math.round(min + share * (max - min));
+    if (v !== this.value) { this.value = v; this.changed(); }
+  }
+  draw() {
+    const share = this.share, [x, y] = point(START + SWEEP * share);
+    this.box.querySelector(".fill").setAttribute("stroke-dasharray", `${Math.max(0.01, share * 100)} 200`);
+    const knob = this.box.querySelector(".knob"); knob.setAttribute("cx", x); knob.setAttribute("cy", y);
+    this.box.querySelector(".value").textContent = this.value;
+  }
+}
+
+// ---------------------------------------------------------------- the two channels
+const channels = {};
+for (const ch of "AB") {
+  const node = $("card").content.cloneNode(true).querySelector("article");
+  const c = channels[ch] = { node, ends: 0, from: 0, ready: 0, asked: 0, hzTouched: false, set: false };
+  node.querySelector("h2").textContent = `Channel ${ch}`;
+  c.pct = new Dial(node.querySelector("[data-key=pct]"), `Channel ${ch}, Intensity`, "%", () => follow(ch));
+  c.sec = new Dial(node.querySelector("[data-key=s]"), `Channel ${ch}, Duration`, "seconds", () => follow(ch));
+  c.hz = node.querySelector(".hz input");
+  c.hz.setAttribute("aria-label", `Channel ${ch}, Frequency in Hz`);
+  c.hz.addEventListener("input", () => { c.hzTouched = true; labels(); });
+  c.button = node.querySelector(".shock");
+  c.button.addEventListener("click", () => shock(ch));
+  $("cards").append(node);
+}
+$("both").addEventListener("click", () => shock("AB"));
+$("stop").addEventListener("click", () => send({ t: "stop" }));
+
+const separate = () => (state?.v || 1) >= 2;    // program 1.8.0 takes one power and duration for all channels
+
+/** With program 1.8.0 the two cards move together, so that "Shock A + B" does what they show. */
+function follow(ch) {
+  if (separate()) return;
+  const other = channels[ch === "A" ? "B" : "A"];
+  other.pct.value = channels[ch].pct.value; other.sec.value = channels[ch].sec.value;
+}
 
 function paint() {
-  if (!state) {
-    if (!$("control").hidden) { $("shock").disabled = true; $("shock").classList.remove("on"); $("shock-text").textContent = "Reconnecting…"; }
-    return;
-  }
+  if (!state) return tick();
   if (state.you === "waiting") return message("Waiting for an answer", "They see your name on their PC and have to let you in.");
   if (state.you === "refused") return message("Not this time", "They did not let you in.");
   if (state.you !== "allowed") return;
-  for (const radio of document.querySelectorAll("input[name=ch]")) {
-    const ok = [...radio.value].every((c) => state.ch.includes(c));
-    radio.parentElement.hidden = !ok;
-    if (!ok) radio.checked = false;
+  for (const ch of "AB") {
+    const c = channels[ch];
+    c.node.hidden = !state.ch.includes(ch);
+    c.pct.max = state.max_pct; c.sec.max = state.max_s;
+    if (!c.set) { c.set = true; c.pct.value = Math.max(1, Math.round(state.max_pct / 3)); c.sec.value = Math.max(1, Math.round(state.max_s / 3)); }
+    c.hz.max = state.max_hz || 100;         // a program that does not say so stops at 100 Hz
+    c.node.querySelector(".hz").hidden = !state.hz;
   }
-  if (!chosen() && state.ch) document.querySelector(`input[name=ch][value=${state.ch}]`).checked = true;
-  for (const [id, max] of [["pct", state.max_pct], ["sec", state.max_s]]) {
-    const first = !$(id).dataset.set;
-    $(id).max = max;                                        // a value above the new maximum moves down by itself
-    if (first) { $(id).value = Math.max(1, Math.round(max / 3)); $(id).dataset.set = "1"; }
-    $(id).disabled = max <= 1;
-  }
+  if (!separate()) follow("A");
+  $("both").hidden = state.ch.length < 2;
   labels();
-  $("limits").textContent = `Their limits: ${state.max_pct}% power, ${state.max_s} s` + (state.pause ? `, ${state.pause} s between shocks` : "");
+  $("limits").textContent = `Their limits: ${state.max_pct}% intensity, ${state.max_s} s` + (state.pause ? `, ${state.pause} s between shocks` : "")
+    + (separate() ? "" : ". Their program is an older version: both channels share the same settings.");
   show("control");
   tick();
 }
 
-function labels() { $("pct-out").textContent = $("pct").value + "%"; $("sec-out").textContent = $("sec").value + " s"; }
-$("pct").addEventListener("input", labels);
-$("sec").addEventListener("input", labels);
+function labels() { for (const ch of "AB") channels[ch].node.querySelector(".hz output").textContent = channels[ch].hz.value + " Hz"; }
 
 function tick() {
-  if (!state || state.you !== "allowed") return;
-  const now = performance.now(), running = shockEnds > now, waiting = readyAt > now;
-  const button = $("shock");
-  button.classList.toggle("on", running);
-  button.disabled = running || waiting || !state.ready || !state.ch;
-  let text = "Shock", part = 0;
-  if (running) { text = `Shocking… ${Math.ceil((shockEnds - now) / 1000)} s`; part = (shockEnds - now) / Math.max(1, shockEnds - shockFrom); }
-  else if (!state.ready) text = state.why || "Not ready";
-  else if (!state.ch) text = "No channel is allowed";
-  else if (waiting) { text = `Wait ${Math.ceil((readyAt - now) / 1000)} s`; part = (readyAt - now) / 1000 / Math.max(1, state.pause); }
-  $("shock-text").textContent = text;
-  $("bar").style.transform = `scaleX(${Math.min(1, part)})`;
-  $("stop").hidden = !running;
+  if ($("control").hidden) return;
+  const now = performance.now();
+  let anyRunning = false, bothFree = true;
+  for (const ch of "AB") {
+    const c = channels[ch], left = c.ends - now, pause = c.ready - now, span = c.button.querySelector("span");
+    let text = `Shock ${ch}`, part = 0, label = ["ok", "Ready"], free = false;
+    if (!state) { text = "Reconnecting…"; label = ["", "Offline"]; }
+    else if (left > 0) {
+      text = `Shocking… ${Math.ceil(left / 1000)} s`; part = left / Math.max(1, c.ends - c.from); label = ["on", "Shocking"]; anyRunning = true;
+    } else if (!state.ready) { text = state.why || "Not ready"; label = ["", "Not ready"]; }
+    else if (pause > 0) { text = `Wait ${Math.ceil(pause / 1000)} s`; part = pause / 1000 / Math.max(1, state.pause); label = ["", "Pause"]; }
+    else if (c.asked) text = "Sending…";
+    else free = true;
+    c.button.disabled = !free; c.button.classList.toggle("on", left > 0);
+    if (span.textContent !== text) span.textContent = text;
+    c.button.querySelector("i").style.transform = `scaleX(${Math.min(1, part)})`;
+    const tag = c.node.querySelector(".state"); tag.className = "state " + label[0];
+    if (tag.textContent !== label[1]) tag.textContent = label[1];
+    if (!free) bothFree = false;
+  }
+  $("both").disabled = !bothFree;
+  $("stop").disabled = !anyRunning;
 }
 setInterval(tick, 100);
 
-$("shock").addEventListener("click", async () => {
-  $("shock").disabled = true;                               // until the program answers: one tap is one shock
-  readyAt = Math.max(readyAt, performance.now() + 700);
-  result("Sending…");
-  clearTimeout(answerTimer);
-  answerTimer = setTimeout(() => result("No answer from their PC: the shock may not have happened.", "bad"), ANSWER_MS);
-  if (!(await send({ t: "shock", ch: chosen(), pct: Number($("pct").value), s: Number($("sec").value) }))) {
-    clearTimeout(answerTimer);
-    result("Not connected: nothing was sent.", "bad");
+/** Asks for a shock on "A", "B" or "AB", each channel with what its card shows. One tap is one shock: the buttons wait for the answer. */
+async function shock(which) {
+  const id = ++sent, per = {};
+  for (const ch of which) {
+    const c = channels[ch];
+    c.asked = id;
+    per[ch] = { pct: c.pct.value, s: c.sec.value, ...(state.hz ? { hz: Number(c.hz.value) } : {}) };
   }
-});
-$("stop").addEventListener("click", () => send({ t: "stop" }));
+  result("Sending…");
+  tick();
+  const body = separate() ? { t: "shock", id, c: per } : { t: "shock", ch: which, pct: per[which[0]].pct, s: per[which[0]].s };
+  const gone = await send(body);
+  const forget = (text) => {
+    if (![...which].some((ch) => channels[ch].asked === id)) return;         // it was answered
+    for (const ch of which) if (channels[ch].asked === id) channels[ch].asked = 0;
+    result(text, "bad"); tick();
+  };
+  if (!gone) forget("Not connected: nothing was sent.");
+  else setTimeout(() => forget("No answer from their PC: the shock may not have happened."), ANSWER_MS);
+}
 
 addEventListener("hashchange", () => location.reload());   // another link pasted into the same tab
 start();

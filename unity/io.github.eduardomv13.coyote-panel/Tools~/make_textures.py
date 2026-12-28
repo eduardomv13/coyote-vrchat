@@ -54,7 +54,7 @@ ZERO_X, ZERO_R = -0.216, 0.024
 PAT_X = [-0.158, 0, 0.158]
 PAT_W, PAT_H, PAT_CORNER = 0.142, 0.056, 0.010
 BOOST_SCALE = ("0", "+10", "+20", "+30", "+40")
-FREQ_SCALE = ("10", "30", "50", "75", "100")      # Hz: 50 in the middle, where the grip rests
+FREQ_SCALE = ("10", "50", "100", "150", "200")    # Hz, each at its place on a linear bar; the grip rests at 50
 PAT_LABEL_Y = -0.015        # the printed name below the button's center (the icon above it is a 3D relief)
 
 
@@ -94,12 +94,13 @@ def pad(cx, cy, r, plus):
 
 
 def bar(y, labels):
-    """A slider: the track with the scale under it (labels at equal distances) and the box of the number on the right."""
+    """A slider: the track with the scale under it (each label where its number is) and the box of the number on the right."""
     x0, y0 = px(BAR_X0, y + 0.008)
     x1, y1 = px(BAR_X1, y - 0.008)
     d.rounded_rectangle([x0, y0, x1, y1], radius=14, fill=TRACK, outline=GOLD, width=3)
-    for i, t in enumerate(labels):
-        xm = BAR_X0 + (BAR_X1 - BAR_X0) * i / (len(labels) - 1)
+    lo, hi = int(labels[0]), int(labels[-1])
+    for t in labels:
+        xm = BAR_X0 + (BAR_X1 - BAR_X0) * (int(t) - lo) / (hi - lo)
         d.line([px(xm, y - 0.014), px(xm, y - 0.024)], fill=GOLD, width=4)
         d.text(px(xm, y - 0.033), t, font=font(0.014), fill=GOLD, anchor="mm")
     inset(sum(DIG_X) / 3, y, CELL_W * 3 + 0.006, CELL_H + 0.006)

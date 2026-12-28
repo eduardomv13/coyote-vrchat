@@ -4,6 +4,43 @@ Every version has a number and its own [GitHub release](https://github.com/eduar
 `vMAJOR.MINOR.PATCH`). Old releases are never removed or replaced: a new version is a new release. The in-game panel for
 Unity (`unity/`) has its own version number, listed in [its changelog](unity/io.github.eduardomv13.coyote-panel/CHANGELOG.md).
 
+## Unreleased
+
+### New: frequencies up to 200 Hz
+
+- **The frequency goes up to 200 Hz** (it stopped at 100) in the window, on the panel, on the remote control page, for DPS, OSC and
+  the AI. The Coyote plays it although DG-LAB only documents 100 Hz; other programs do the same. Above 100 Hz the device has
+  five steps: 111, 125, 143, 167 and 200 Hz. The defaults did not change. It feels stronger: lower the intensity first.
+- Unity panel 0.7.0: the Hz slider goes from 10 to 200, and a pattern button must be held for 1.25 seconds.
+
+### Security: the remote control
+
+None of these could give a shock or pass a limit; they could get in the way of using it.
+
+- A message made to grow on its way through the site, or a gigantic number, cut the program off from the site for a moment.
+- Pages that were opened and never asked to join could take all 8 places of a link. Now they lose theirs to the next page.
+- Tapping *Stop* with nothing running filled the list of what happened, so older entries disappeared from it.
+
+### Changed: the remote control page has both channels side by side
+
+- **Each channel has its own card**: round dials for the intensity and the duration, a **frequency slider** (10 to 200 Hz) and its own
+  Shock button. **Shock A + B** fires both at once, each with its own settings.
+- The channels are independent: one can be shocked while the other is running or in its pause.
+- The frequency only lasts for that shock; then the channel has its own again. New option *Let them choose the frequency (Hz)* on the
+  *Remote control* tab.
+- The page also works with program 1.8.0, where both channels share the intensity and the duration and there is no frequency.
+- Fixed: a click on *Let in*, *Refuse* or *Remove* was lost when somebody else asked to join at that very moment.
+
+### Fixed: a shock began with the old frequency
+
+- **The frequency of a shock is there from its first moment.** The Coyote plays the wave it receives one packet after the other, but a
+  new intensity works at once. The program sent 50 Hz wave all the time, also to a channel at zero, and every early packet (a button, a
+  step of the ramp) made the waiting wave longer: after some use a shock started with up to half a second of the old frequency. Now a
+  channel at zero gets no wave, and one that is on never has more than 0.3 s waiting. Changes of the frequency from the panel, the
+  window and DPS are felt sooner too.
+
+487 automated tests (472 in 1.8.0).
+
 ## 1.8.0 (2026-12-20)
 
 ### New: remote control

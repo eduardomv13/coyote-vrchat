@@ -6,7 +6,8 @@ page and this program. EVERYTHING is decided here, on the user's PC:
   * off every time the program starts: the user makes a link, which dies when it is closed, when its time is up or when the
     program ends. A new link never opens an old one again.
   * the user lets every person in by hand, sees who did what, and can remove them.
-  * one shock per tap, never above the power and duration limits of this module, with a pause between shocks. On top of that
+  * one shock per tap, never above the power and duration limits of this module, with a pause between the shocks of a channel. The
+    two channels are independent: each has its own power, duration, frequency and pause. On top of that
     the channel's ceiling, the rise limit and the latched emergency stop apply as for every other source: a shock is a timed
     minimum level (Controller.start_shocks), so it ends by itself on this PC even if the internet drops.
   * nothing is delivered unless the Coyote is connected.
@@ -41,6 +42,8 @@ RETRY_MIN_S, RETRY_MAX_S = 0.5, 15.0
 MAX_BAD = 5                  # wrong signatures before a connection is closed
 MAX_NAME = 20
 MAX_EVENTS = 30
+MIN_HZ, MAX_HZ = 10, 200     # the frequencies the page offers (the same as the panel's slider)
+VERSION = 2                  # what this program understands; the page adapts: 1 (program 1.8.0) = one power for all channels, no Hz
 ENDED, REMOVED, REPLACED = 4001, 4003, 4004          # close codes of the relay (worker.js)
 
 WAITING, ALLOWED, REFUSED = "waiting", "allowed", "refused"
@@ -62,9 +65,11 @@ def clean_name(value) -> str:
 
 
 def _whole(value, lo: int, hi: int) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return max(lo, min(hi, int(round(value))))
+    if isinstance(value, float) and not math.isfinite(value):      # an int can be too big for isfinite(), so it never gets there
+        return None
+    return int(round(max(lo, min(hi, value))))
 
 
 def websocket_connect(url: str, host_key: str):
@@ -72,9 +77,11 @@ def websocket_connect(url: str, host_key: str):
     from websockets.sync.client import connect
 
     # entered by hand, because the connection outlives this function (the thread closes it); works with every version >= 15
-    return connect(url, additional_headers={"X-Host-Key": host_key}, user_agent_header=f"coyote-vrchat/{__version__}",
+    # max_size: the relay passes on up to 4096 characters of a page, and JSON writes some of them with 6. A message over the limit
+    # would close this connection, so it must be higher than anything a page can cause.
+    return connect(url, additional_headers={"X-Host-Key": host_key, "X-Host-Slots": "1"}, user_agent_header=f"coyote-vrchat/{__version__}",
                    compression=None, open_timeout=10, close_timeout=2, ping_interval=20, ping_timeout=20,
-                   max_size=16384).__enter__()
+                   max_size=65536).__enter__()
 
 
 @dataclass
@@ -95,6 +102,7 @@ class Guest:
     bad: int = 0
     who: str = ""             # empty until it asks to join
     sent: Optional[tuple] = None
+    keep: bool = False        # the relay was told to keep its place (see _push)
 
 
 @dataclass
@@ -110,7 +118,7 @@ class Session:
     closed: threading.Event = field(default_factory=threading.Event)
     ws: object = None
     error: str = ""
-    next_at: float = 0.0      # no shock before this time (the last one + the pause)
+    next_at: Dict[str, float] = field(default_factory=lambda: {"A": 0.0, "B": 0.0})    # no shock before this (the last one + pause)
     thread: Optional[threading.Thread] = None
 
 
@@ -159,7 +167,7 @@ class RemoteControl:
         if s is None:
             return
         self.ended = reason
-        running = any(p.shocks for p in s.people.values()) and self._clock() < s.next_at
+        running = any(p.shocks for p in s.people.values()) and self._clock() < max(s.next_at.values())
         s.closed.set()               # its thread says goodbye to the relay
         self.control.log(f"Remote control: link ended ({reason})")
         if running:
@@ -288,12 +296,14 @@ class RemoteControl:
             return
         if kind == "shock":
             ok, text = self._fire(s, person, body)
-            self._to_guest(s, g, {"t": "result", "ok": ok, "text": text})
+            self._to_guest(s, g, {"t": "result", "ok": ok, "text": text, "id": body.get("id") if type(body.get("id")) is int else 0})
             for other in s.guests.values():       # everybody's buttons start counting again
                 other.sent = None
         elif kind == "stop":
-            self._stop_shock(f"stopped by {person.name}")
-            s.next_at = min(s.next_at, self._clock() + self.settings.remote_pause_s)
+            if not self._stop_shock(f"stopped by {person.name}"):
+                return               # nothing was running: no entry, or tapping Stop would push everything else out of the list
+            for c in s.next_at:
+                s.next_at[c] = min(s.next_at[c], self._clock() + self.settings.remote_pause_s)
             self._event(f"{person.name} stopped the shock")
             for other in s.guests.values():
                 other.sent = None
@@ -311,51 +321,84 @@ class RemoteControl:
         s = self.settings
         return "".join(c for c, on in (("A", s.remote_channel_a), ("B", s.remote_channel_b)) if on and self.control.cap("gui", c) > 0)
 
+    def _plan(self, body: dict) -> Optional[dict]:
+        """What a page asks for, as {"A": (percent, seconds, hz or None), "B": ...} inside the limits; None if it makes no sense.
+        {"c": {"A": {"pct": 20, "s": 3, "hz": 60}, "B": {...}}} or, from a page for program 1.8.0, {"ch": "AB", "pct": 20, "s": 3}."""
+        st, per = self.settings, body.get("c")
+        if per is None and isinstance(body.get("ch"), str):
+            per = {c: body for c in CHANNELS if c in body["ch"]}
+        if not isinstance(per, dict) or not per:
+            return None
+        plan = {}
+        for c in CHANNELS:
+            if c not in per:
+                continue
+            want = per[c]
+            if not isinstance(want, dict):
+                return None
+            pct, secs = _whole(want.get("pct"), 1, st.remote_max_pct), _whole(want.get("s"), 1, st.remote_max_s)
+            hz = _whole(want["hz"], MIN_HZ, MAX_HZ) if st.remote_hz and want.get("hz") is not None else None
+            if pct is None or secs is None:
+                return None
+            plan[c] = (pct, secs, hz)
+        return plan or None
+
     def _fire(self, s: Session, person: Person, body: dict) -> tuple:
-        st, ctl = self.settings, self.control
-        asked = body.get("ch")
-        chans = "".join(c for c in CHANNELS if isinstance(asked, str) and c in asked and c in self._channels())
-        pct, secs = _whole(body.get("pct"), 1, st.remote_max_pct), _whole(body.get("s"), 1, st.remote_max_s)
-        if pct is None or secs is None:
+        ctl, plan = self.control, self._plan(body)
+        if plan is None:
             return False, "That is not a shock"
         why = self._not_ready()
         if why:
             return False, why
-        if not chans:
+        allowed = self._channels()
+        plan = {c: want for c, want in plan.items() if c in allowed}
+        if not plan:
             return False, "That channel is not allowed"
-        if self._clock() < s.next_at:
-            return False, "Too soon: wait for the pause"
-        if any(ctl.shock_active(c) for c in chans):
+        now = self._clock()
+        early = [c for c in plan if now < s.next_at[c]]
+        if any(ctl.shock_active(c) for c in plan):
             return False, "A shock is already running"
+        if early:
+            return False, "Too soon: wait for the pause on " + " and ".join(early)
         try:
-            ctl.start_shocks({c: (max(1, int(round(pct * ctl.cap("gui", c) / 100.0))), secs) for c in chans}, "remote")
+            ctl.start_shocks({c: (max(1, int(round(pct * ctl.cap("gui", c) / 100.0))), secs, hz)
+                              for c, (pct, secs, hz) in plan.items()}, "remote")
         except ControlError as exc:
             return False, str(exc)
-        s.next_at = self._clock() + secs + st.remote_pause_s
-        plan = {c: (pct, secs) for c in chans}
-        text = describe(plan)
+        for c, (_, secs, _) in plan.items():
+            s.next_at[c] = self._clock() + secs + self.settings.remote_pause_s
+        text = ", ".join(describe({c: want[:2]}) + (f" at {want[2]} Hz" if want[2] is not None else "") for c, want in plan.items())
         person.shocks += 1
         person.last = text
         self._event(f"{person.name}: {text}")
-        if st.remote_chatbox:
-            self.shock.announce(plan)        # the numbers only: a name typed by somebody else never goes to the chatbox
+        if self.settings.remote_chatbox:
+            self.shock.announce({c: want[:2] for c, want in plan.items()})   # numbers only: a typed name never goes to the chatbox
         return True, f"Done: {text}"
 
-    def _stop_shock(self, reason: str) -> None:
-        if self.control.stop_shock(reason):
-            self.shock.clear_now()
+    def _stop_shock(self, reason: str) -> bool:
+        if not self.control.stop_shock(reason):
+            return False
+        self.shock.clear_now()
+        return True
 
     # ------------------------------------------------------------------ what the pages show
     def _push(self, s: Session) -> None:
         """Sends every page its state when something it shows has changed."""
         st, now = self.settings, self._clock()
-        run = self.control.snapshot()["shock"]["remaining_s"]
-        wait = max(0.0, s.next_at - now)
-        why = self._not_ready()
-        common = (st.remote_max_pct, st.remote_max_s, st.remote_pause_s, self._channels(), why, run > 0, wait > 0)
+        snap = self.control.snapshot()
+        run = snap["shock"]["remaining"]
+        wait = {c: max(0.0, s.next_at[c] - now) for c in CHANNELS}
+        why, chans = self._not_ready(), self._channels()
+        common = (st.remote_max_pct, st.remote_max_s, st.remote_pause_s, st.remote_hz, chans, why,
+                  tuple(run[c] > 0 for c in CHANNELS), tuple(wait[c] > 0 for c in CHANNELS))
         with self._lock:
             guests = [(g, guest, s.people.get(guest.who)) for g, guest in s.guests.items()]
         for g, guest, person in guests:
+            # the link has 8 places: only people who wait for an answer or were let in keep theirs when somebody else opens it
+            keep = person is not None and person.state != REFUSED
+            if keep != guest.keep:
+                guest.keep = keep
+                self._send(s, {"t": "keep", "g": g, "on": keep})
             if person is None:
                 continue
             if person.removed:
@@ -367,8 +410,10 @@ class RemoteControl:
             guest.sent = key
             message = {"t": "state", "you": person.state}
             if person.state == ALLOWED:
-                message.update(max_pct=st.remote_max_pct, max_s=st.remote_max_s, pause=st.remote_pause_s, ch=self._channels(),
-                               ready=not why, why=why, run=round(run, 1), wait=round(wait, 1))
+                message.update(v=VERSION, max_pct=st.remote_max_pct, max_s=st.remote_max_s, pause=st.remote_pause_s, ch=chans,
+                               hz=st.remote_hz, max_hz=MAX_HZ, ready=not why, why=why, c={
+                                   c: {"run": round(run[c], 1), "wait": round(wait[c], 1),
+                                       "hz": int(round(max(MIN_HZ, min(MAX_HZ, snap["channels"][c]["freq_hz"]))))} for c in CHANNELS})
             self._to_guest(s, g, message)
 
     # ------------------------------------------------------------------ people (from the window)

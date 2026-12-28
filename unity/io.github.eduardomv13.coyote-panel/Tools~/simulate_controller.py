@@ -15,6 +15,9 @@ ROW_A, ROW_B, ROW_F, ROW_P = 0.137, 0.047, -0.043, -0.133
 PAT_X = (-0.158, 0.0, 0.158)
 BOOST = 40          # the most a power slider adds (BOOST_MAX in PanelLayout.cs)
 LEVELS = BOOST // 2 + 1
+F_MIN, F_REST, F_MAX = 10, 50, 200          # FREQ_* in PanelLayout.cs
+F_REST_X = BAR_X0 + (BAR_X1 - BAR_X0) * (F_REST - F_MIN) / (F_MAX - F_MIN)
+HOLD = 80           # frames: a little over PATTERN_HOLD (1.25 s)
 
 
 class Sim:
@@ -258,9 +261,9 @@ check("letting go of A leaves B alone", s.p["CoyotePad/ValA"] == 0 and s.p["Coyo
 let_go(s, "B")
 check("letting go of B gives B its old value (0)", s.p["CoyotePad/ValB"] == 0 and s.p["CoyoteB"] == 0)
 
-# ---------------------------------------------------------------- 4. frequency: a slider that rests in the middle (50 Hz)
+# ---------------------------------------------------------------- 4. frequency: a slider that rests at 50 Hz, near its left end
 def pull_freq(s, x, frames=4, grabbed=1):
-    """The grip of the frequency bar at x = -1 (left end) ... 0 (middle) ... +1 (right end)."""
+    """The grip of the frequency bar at x = -1 (left end) ... 0 (at rest) ... +1 (right end)."""
     s.p["CoyotePad/PbF_IsGrabbed"] = grabbed
     s.p["CoyotePad/PbF_Stretch"] = max(0.0, x)
     s.p["CoyotePad/PbF_Squish"] = max(0.0, -x)
@@ -272,16 +275,16 @@ def marker_f(s):
 
 
 s = Sim(); s.frames(3)
-check("freq: starts at 50 with the marker in the middle of the bar", s.p["CoyoteFreq"] == 50 and abs(marker_f(s) - (BAR_X0 + BAR_X1) / 2) < 1e-6, (s.p["CoyoteFreq"], marker_f(s)))
+check("freq: starts at 50 with the marker where the grip rests", s.p["CoyoteFreq"] == 50 and abs(marker_f(s) - F_REST_X) < 1e-6, (s.p["CoyoteFreq"], marker_f(s)))
 pull_freq(s, 0.0)
 check("freq: grabbed without pulling: 50", s.p["CoyoteFreq"] == 50, s.p["CoyoteFreq"])
 up = []
 for i in range(0, 101):
     pull_freq(s, i / 100.0); up.append(s.p["CoyoteFreq"])
-check("freq: to the right it rises from 50 to 100", up[0] == 50 and up[-1] == 100 and all(b >= a for a, b in zip(up, up[1:])), (up[0], up[-1]))
-check("freq: half way to the right is 75", up[50] == 75, up[50])
+check("freq: to the right it rises from 50 to 200", up[0] == 50 and up[-1] == 200 and all(b >= a for a, b in zip(up, up[1:])), (up[0], up[-1]))
+check("freq: half way to the right is 125", up[50] == 125, up[50])
 s.frames(3)
-check("freq: right end: marker at the right end, plate '100'", abs(marker_f(s) - BAR_X1) < 1e-6 and text_freq(s.display()) == "100", (marker_f(s), text_freq(s.display())))
+check("freq: right end: marker at the right end, plate '200'", abs(marker_f(s) - BAR_X1) < 1e-6 and text_freq(s.display()) == "200", (marker_f(s), text_freq(s.display())))
 down = []
 for i in range(0, 101):
     pull_freq(s, -i / 100.0); down.append(s.p["CoyoteFreq"])
@@ -290,16 +293,16 @@ check("freq: half way to the left is 30", down[50] == 30, down[50])
 s.frames(3)
 check("freq: left end: marker at the left end, plate ' 10'", abs(marker_f(s) - BAR_X0) < 1e-6 and text_freq(s.display()) == " 10", (marker_f(s), text_freq(s.display())))
 pull_freq(s, 5.0); far = s.p["CoyoteFreq"]; pull_freq(s, -5.0)
-check("freq: far past either end is still 100 and 10", (far, s.p["CoyoteFreq"]) == (100, 10), (far, s.p["CoyoteFreq"]))
+check("freq: far past either end is still 200 and 10", (far, s.p["CoyoteFreq"]) == (200, 10), (far, s.p["CoyoteFreq"]))
 pull_freq(s, 1.0, frames=6); jump = s.p["CoyoteFreq"]; pull_freq(s, -1.0, frames=6)
-check("freq: from one end straight to the other in 6 frames", (jump, s.p["CoyoteFreq"]) == (100, 10), (jump, s.p["CoyoteFreq"]))
+check("freq: from one end straight to the other in 6 frames", (jump, s.p["CoyoteFreq"]) == (200, 10), (jump, s.p["CoyoteFreq"]))
 pull_freq(s, 0.0, grabbed=0)
 s.frames(3)
 check("freq: letting go puts it back at 50", s.p["CoyoteFreq"] == 50 and text_freq(s.display()) == " 50", s.p["CoyoteFreq"])
 pull_freq(s, 0.6); held = s.p["CoyoteFreq"]
 s.p["CoyotePad/PbF_IsPosed"] = 1; s.frames(2)
 pull_freq(s, 0.6, frames=120, grabbed=0)
-check("freq: locked in place it keeps its value", held == s.p["CoyoteFreq"] and 78 <= held <= 82, (held, s.p["CoyoteFreq"]))
+check("freq: locked in place it keeps its value", held == s.p["CoyoteFreq"] and 139 <= held <= 143, (held, s.p["CoyoteFreq"]))
 s.p["CoyotePad/PbF_IsPosed"] = 0; pull_freq(s, 0.0, grabbed=0)
 check("freq: unlocked: 50", s.p["CoyoteFreq"] == 50, s.p["CoyoteFreq"])
 pull_freq(s, -0.5); s.p["CoyotePad/Zero"] = 1; s.frames(4); s.p["CoyotePad/Zero"] = 0; s.frames(4)
@@ -328,22 +331,41 @@ s = Sim(); s.frames(3)
 check("pattern: starts at 1 (constant), lit", s.p["CoyotePattern"] == 1 and lamp_at(s, 1), (s.p["CoyotePattern"], lamp(s)))
 for who in ("Self", "Others"):
     for button, number in PATTERNS[1:] + PATTERNS[:1]:
-        tap(s, button, who, down=8, up=8)
-        check("pattern: touching %s (%s) gives %d and lights it" % (button, who, number), s.p["CoyotePattern"] == number and lamp_at(s, number), (s.p["CoyotePattern"], lamp(s)))
+        tap(s, button, who, down=HOLD, up=8)
+        check("pattern: holding %s (%s) gives %d and lights it" % (button, who, number), s.p["CoyotePattern"] == number and lamp_at(s, number), (s.p["CoyotePattern"], lamp(s)))
 # VRChat only sends a parameter that changes: touching the lit one must still reach the program (0, then the number again)
 for button, number in PATTERNS:
     s = Sim(); s.frames(3)
-    tap(s, button, down=10, up=10)
+    tap(s, button, down=HOLD, up=20)
     s.p["CoyotePad/%s_TouchSelf" % button] = 1
     seen, lit = [], True
-    for _ in range(30):
+    for _ in range(HOLD + 30):
         s.frames(1); seen.append(s.p["CoyotePattern"]); lit = lit and lamp_at(s, number)
     s.p["CoyotePad/%s_TouchSelf" % button] = 0; s.frames(10)
     runs = [v for i, v in enumerate(seen) if i == 0 or seen[i - 1] != v]
-    check("pattern: touching the lit %s again sends 0 and then %d, once, without the light going off" % (button, number),
-          runs == [0, number] and seen.count(0) >= 5 and lit and s.p["CoyotePattern"] == number, (runs, seen.count(0), lit))
+    check("pattern: holding the lit %s again sends 0 and then %d, once, without the light going off" % (button, number),
+          runs == [number, 0, number] and seen.count(0) >= 5 and lit and s.p["CoyotePattern"] == number, (runs, seen.count(0), lit))
 s = Sim(); s.frames(3)
-set_level(s, "A", 50); tap(s, "PStaccato"); s.frames(5)
+# a finger has to stay for 1.25 seconds
+for frames in (1, 6, 40, 72):
+    tap(s, "PBreathing", down=frames, up=3)
+check("pattern: touches of up to 1.2 s change nothing, however many", s.p["CoyotePattern"] == 1 and lamp_at(s, 1), s.p["CoyotePattern"])
+for _ in range(10):
+    tap(s, "PBreathing", down=60, up=1)
+check("pattern: the time starts again at every touch (10 x 1 s, one frame apart: nothing)", s.p["CoyotePattern"] == 1, s.p["CoyotePattern"])
+s.p["CoyotePad/PBreathing_TouchSelf"] = 1; s.frames(40)
+s.p["CoyotePad/PStaccato_TouchSelf"] = 1; s.frames(20)
+s.p["CoyotePad/PBreathing_TouchSelf"] = 0; s.frames(60)
+check("pattern: sliding on to the next button starts its own 1.25 s", s.p["CoyotePattern"] == 1, s.p["CoyotePattern"])
+s.frames(30); s.p["CoyotePad/PStaccato_TouchSelf"] = 0; s.frames(10)
+check("pattern: ... which then count", s.p["CoyotePattern"] == 3, s.p["CoyotePattern"])
+s.p["CoyotePad/PConstant_TouchOthers"] = 1; seen = []
+for _ in range(600):
+    s.frames(1); seen.append(s.p["CoyotePattern"])
+s.p["CoyotePad/PConstant_TouchOthers"] = 0; s.frames(10)
+check("pattern: a 10 s hold is one change, after 1.25 s", seen.count(3) in range(73, 81) and set(seen[81:]) == {1}, seen.count(3))
+s = Sim(); s.frames(3)
+set_level(s, "A", 50); tap(s, "PStaccato", down=HOLD); s.frames(5)
 check("pattern: it does not touch power or frequency", (s.p["CoyotePad/ValA"], s.p["CoyoteFreq"]) == (50, 50))
 s.p["CoyoteStop"] = 1; s.frames(4); s.p["CoyoteStop"] = 0; s.frames(4)
 check("pattern: STOP leaves it alone", s.p["CoyotePattern"] == 3, s.p["CoyotePattern"])
@@ -947,17 +969,16 @@ o = s.display()
 check("... and back at the left end of the bar when let go (the plate shows 100 again)",
       abs(o.get(("Container/Content/A_Handle", "m_LocalPosition.x")) - BAR_X0) < 1e-6 and text_bar(o, "A") == "100", text_bar(o, "A"))
 badf = []
-for f in range(10, 101):
+for f in range(F_MIN, F_MAX + 1):
     s = Sim(); s.frames(1)
     s.p["CoyoteFreq"] = f
     s.frames(3)
     o = s.display()
     exp = ("%3d" % f)
-    mid = (BAR_X0 + BAR_X1) / 2
-    x = mid + (BAR_X1 - mid) * (f - 50) / 50.0 if f >= 50 else mid + (mid - BAR_X0) * (f - 50) / 40.0
+    x = BAR_X0 + (BAR_X1 - BAR_X0) * (f - F_MIN) / (F_MAX - F_MIN)
     if text_freq(o) != exp or abs(marker_f(s) - x) > 1e-6:
         badf.append((f, text_freq(o), exp))
-check("exhaustive freq 10..100: digits and marker correct", not badf, badf)
+check("exhaustive freq 10..200: digits and marker correct", not badf, badf)
 
 # ---------------------------------------------------------------- 8. mirror: ValA/ValB/CoyoteFreq -> CoyoteA/B and *_f
 bad = []

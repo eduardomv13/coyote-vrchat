@@ -4,7 +4,7 @@
 [hidden] { display: none !important; }
 body { margin: 0; min-height: 100dvh; background: var(--bg); color: var(--text);
   font: 17px/1.5 system-ui, "Segoe UI", Roboto, sans-serif; }
-main { max-width: 30rem; min-height: 100dvh; margin: 0 auto; display: flex; flex-direction: column; gap: 1rem;
+main { max-width: 44rem; min-height: 100dvh; margin: 0 auto; display: flex; flex-direction: column; gap: 1rem;
   padding: max(1rem, env(safe-area-inset-top)) 1rem max(1rem, env(safe-area-inset-bottom)); }
 header { display: flex; align-items: center; gap: .75rem; }
 header img { border-radius: 10px; }
@@ -14,6 +14,7 @@ h1 { margin: 0; font-size: 1.15rem; line-height: 1.2; color: var(--gold); }
 .dot { font-size: .85rem; color: var(--dim); white-space: nowrap; }
 .dot::before { content: ""; display: inline-block; width: .6em; height: .6em; margin-right: .4em; border-radius: 50%; background: currentColor; }
 .dot.ok { color: var(--green); } .dot.warn { color: var(--gold); } .dot.bad { color: var(--red); }
+#message, #join { width: 100%; max-width: 30rem; margin: 0 auto; }
 section, form { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 1.1rem; }
 h2 { margin: 0 0 .4rem; font-size: 1.15rem; }
 section p, form p { margin: 0 0 1rem; } section p:last-child { margin-bottom: 0; }
@@ -25,16 +26,31 @@ button { width: 100%; border: 0; border-radius: 12px; padding: .85rem 1rem; font
 button:disabled { cursor: default; }
 :focus-visible { outline: 3px solid var(--gold-hi); outline-offset: 2px; }
 .gold { background: var(--gold); color: #0b0b0b; } .gold:hover { background: var(--gold-hi); }
-fieldset { border: 0; margin: 0 0 1.1rem; padding: 0; } legend { padding: 0; margin-bottom: .35rem; }
-.segments { display: flex; gap: .5rem; }
-.segments label { flex: 1; position: relative; }
-.segments input { position: absolute; inset: 0; opacity: 0; margin: 0; width: 100%; height: 100%; cursor: pointer; }
-.segments span { display: block; text-align: center; padding: .6rem; border: 1px solid #5a4d22; border-radius: 10px; font-weight: 600; }
-.segments input:checked + span { background: var(--gold); border-color: var(--gold); color: #0b0b0b; }
-.segments input:focus-visible + span { outline: 3px solid var(--gold-hi); outline-offset: 2px; }
-.slider { display: grid; grid-template-columns: 1fr auto; align-items: baseline; margin-bottom: 1.1rem; }
-.slider output { color: var(--gold); font-weight: 700; font-size: 1.3rem; font-variant-numeric: tabular-nums; }
-.slider input { grid-column: 1 / -1; width: 100%; height: 2.2rem; margin: 0; accent-color: var(--gold); }
+/* the two channels */
+#control { background: none; border: 0; padding: 0; }
+#cards { display: grid; gap: .9rem; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); margin-bottom: .9rem; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 1rem; display: flex; flex-direction: column; gap: .8rem; }
+.top { display: flex; align-items: baseline; justify-content: space-between; } .top h2 { margin: 0; }
+.state { font-size: .85rem; color: var(--dim); } .state.ok { color: var(--green); } .state.on { color: #ff8d84; }
+.dials { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.dial { position: relative; text-align: center; }
+.dial svg { display: block; width: 100%; max-width: 11rem; margin: 0 auto; overflow: visible; }
+.dial path { fill: none; stroke-width: 15; stroke-linecap: round; }
+.track { stroke: #2b2b2b; } .fill { stroke: var(--gold); } .knob { fill: #f7f0da; stroke: #0b0b0b; stroke-width: 2.5; }
+/* only the ring reacts to a finger, so the page can still be scrolled from the middle of a dial */
+.dial .grab { stroke: transparent; stroke-width: 34; pointer-events: stroke; touch-action: none; cursor: grab; }
+.dial .grab:active { cursor: grabbing; }
+.value { fill: var(--text); font-size: 25px; font-weight: 700; text-anchor: middle; font-variant-numeric: tabular-nums; }
+.unit { fill: var(--dim); font-size: 10.5px; text-anchor: middle; }
+.name { display: block; margin-top: -.3rem; font-size: .95rem; }
+/* the real control of a dial: invisible, for the keyboard and screen readers */
+.dial input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; left: 50%; top: 50%; margin: 0; }
+.dial:has(input:focus-visible) svg { outline: 3px solid var(--gold-hi); outline-offset: -2px; border-radius: 14px; }
+.hz { display: grid; grid-template-columns: 1fr auto; align-items: baseline; font-size: .95rem; }
+.hz output { color: var(--gold); font-weight: 700; font-variant-numeric: tabular-nums; }
+.hz input { grid-column: 1 / -1; width: 100%; height: 2rem; margin: 0; accent-color: var(--gold); }
+.card .shock { margin-top: auto; padding: .95rem; font-size: 1.1rem; }
+.shock svg { width: 1.15em; height: 1.15em; margin-right: .35em; vertical-align: -.2em; fill: currentColor; position: relative; z-index: 1; }
 .shock { position: relative; overflow: hidden; padding: 1.5rem 1rem; font-size: 1.4rem; background: var(--gold); color: #0b0b0b; user-select: none; -webkit-user-select: none; }
 .shock:hover:enabled { background: var(--gold-hi); } .shock:active:enabled { transform: scale(.985); }
 .shock:disabled { background: #2a2618; color: var(--dim); }
@@ -42,6 +58,7 @@ fieldset { border: 0; margin: 0 0 1.1rem; padding: 0; } legend { padding: 0; mar
 .shock span { position: relative; z-index: 1; font-variant-numeric: tabular-nums; }
 .shock i { position: absolute; inset: auto 0 0 0; height: 5px; background: currentColor; opacity: .55; transform-origin: left; transform: scaleX(0); }
 .stop { margin-top: .6rem; background: transparent; color: #ff8d84; border: 1px solid var(--red-dark); } .stop:hover { background: #2a0f0d; }
+.stop:disabled { color: var(--dim); border-color: #2b2b2b; background: transparent; }
 #result { margin: .9rem 0 .3rem; min-height: 1.5em; text-align: center; } #result.bad { color: #ff8d84; } #result.ok { color: var(--green); }
 .dim, footer { color: var(--dim); font-size: .88rem; } #limits { text-align: center; }
 footer { margin-top: auto; text-align: center; } a { color: var(--gold); }

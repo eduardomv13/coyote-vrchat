@@ -316,10 +316,10 @@ class GuiSmoke(unittest.TestCase):
         self.app.panel_a.s_f._press(click(12))        # extremo esquerdo -> 1 Hz
         self.app.panel_a.s_f._up(click(12))
         self.assertEqual(self.snap()["channels"]["A"]["freq_hz"], 1.0)
-        self.app.panel_a.s_f._press(click(9999))      # far right -> 100 Hz (the Coyote 3.0 limit)
-        self.assertEqual(self.snap()["channels"]["A"]["freq_hz"], 100.0)
+        self.app.panel_a.s_f._press(click(9999))      # far right -> 200 Hz (the Coyote 3.0 limit)
+        self.assertEqual(self.snap()["channels"]["A"]["freq_hz"], 200.0)
         self.refresh()
-        self.assertIn("100 Hz", self.app.panel_a.lbl_f.cget("text"))
+        self.assertIn("200 Hz", self.app.panel_a.lbl_f.cget("text"))
 
     def test_no_pulse_width_slider(self):
         self.refresh()
@@ -683,9 +683,16 @@ class GuiSmoke(unittest.TestCase):
         self.refresh()
         self.assertEqual(app.remote_people.rows["w"]["label"].cget("text"), "● Fox")
         self.assertIn("Fox was let in", app.remote_people.lbl_events.cget("text"))
+        row = app.remote_people.rows["w"]["frame"]
+        remote._session.people["x"] = Person("x", "Owl")                       # somebody else asks: the row of Fox stays the same
+        self.refresh()                                                         # one, so a click that is under way is not lost
+        self.assertIs(app.remote_people.rows["w"]["frame"], row)
+        self.assertFalse(row.destroyed)
+        self.assertEqual(list(app.remote_people.rows), ["w", "x"])
         remote.refuse("w")
+        remote.refuse("x")
         self.refresh()
-        self.assertEqual(app.remote_people.rows, {})
+        self.assertEqual((app.remote_people.rows, row.destroyed), ({}, True))
 
         for key, value in (("remote_max_pct", 55), ("remote_max_s", 12), ("remote_pause_s", 40)):
             label, slider = app.remote_limits.rows[key]
@@ -695,8 +702,10 @@ class GuiSmoke(unittest.TestCase):
         self.refresh()
         self.assertIn("55%   (A / B: 110 / 110 of 200)", app.remote_limits.rows["remote_max_pct"][0].cget("text"))
         app.remote_limits.v_b.set(False)
+        app.remote_limits.v_hz.set(False)
         app.remote_limits._checks()
-        self.assertEqual((self.engine.settings.remote_channel_a, self.engine.settings.remote_channel_b), (True, False))
+        s = self.engine.settings
+        self.assertEqual((s.remote_channel_a, s.remote_channel_b, s.remote_hz, s.remote_chatbox), (True, False, False, True))
 
         app.remote_link._end()
         self.refresh()

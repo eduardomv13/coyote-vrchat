@@ -7,10 +7,12 @@ Sources (DG-LAB's official open documentation):
 Key points from the documentation:
   * B0 (20 bytes) is sent every 100 ms and carries both channels.
   * "Wave frequency" is the period of one output unit in ms (10..1000), sent as a byte
-    10..240 after a piecewise compression. So the real maximum is 100 Hz (10 ms) and the
-    practical minimum is 1 Hz (1000 ms).
+    10..240 after a piecewise compression: 100 Hz (10 ms) down to 1 Hz (1000 ms).
+  * NOT in the documentation: the device also plays the bytes 5..9, a period of 5 to 9 ms = up to 200 Hz. Other programs
+    use them (Howl: DEVICE_FREQUENCY_RANGE = 5..240; restim-coyote3: "spec says 10-240, but 5ms works"). The period is a
+    whole number of ms, so above 100 Hz there are only five steps: 111, 125, 143, 167 and 200 Hz.
   * Channel intensity: 0..200. Wave intensity (pulse width): 0..100.
-  * If ANY frequency byte (outside 10..240) or wave intensity byte (outside 0..100) of a
+  * If ANY frequency byte (outside 10..240, says the documentation) or wave intensity byte (outside 0..100) of a
     channel is invalid, the device drops all 4 slices of that channel.
   * BF (7 bytes) writes the soft intensity limit (0..200) and the balance parameters.
     It takes effect immediately, has no response, and MUST be rewritten on every reconnect.
@@ -35,10 +37,16 @@ CHAR_BATTERY = _uuid(0x1500)  # 1 byte, 0..100
 
 MAX_INTENSITY = 200           # absolute maximum intensity of each channel
 MIN_HZ = 1.0                  # 1000 ms period
-MAX_HZ = 100.0                # 10 ms period
+MAX_HZ = 200.0                # 5 ms period (above 100 Hz is unofficial, see above)
 WIDTH_MAX = 100               # maximum wave intensity (pulse width)
-FREQ_BYTE_MIN = 10
+FREQ_BYTE_MIN = 5
 FREQ_BYTE_MAX = 240
+
+# (frequencies, wave intensities) of a channel's part of a B0
+SILENCE = ([10] * 4, [0] * 4)               # 100 ms of valid, silent wave
+# Invalid on purpose: the device drops the 4 slices and plays nothing new. The intensity in the same packet still works, also
+# with no wave on either channel (checked on a real Coyote: raising, lowering and zeroing, with and without a sequence number).
+NO_WAVE = ([10] * 4, [WIDTH_MAX + 1] * 4)
 
 # Intensity interpretation codes (2 bits per channel)
 KEEP, ADD, SUB, ABS = 0b00, 0b01, 0b10, 0b11
@@ -52,13 +60,13 @@ def clamp(value: float, lo: float, hi: float) -> float:
 # Frequency
 # --------------------------------------------------------------------------------------
 def period_ms_to_byte(period_ms: int) -> int:
-    """Official compression of the period (10..1000 ms) into the frequency byte (10..240).
+    """Official compression of the period (10..1000 ms) into the frequency byte (10..240); 5..9 ms go out as they are.
 
     Uses integer division, as in the documentation's pseudocode. (The doc's table lists
     650 ms -> 204, but the formula itself gives 205; we follow the formula.)
     """
     p = int(period_ms)
-    if 10 <= p <= 100:
+    if FREQ_BYTE_MIN <= p <= 100:
         return p
     if 101 <= p <= 600:
         return (p - 100) // 5 + 100
@@ -135,9 +143,7 @@ def encode_bf(
 
 def encode_zero(seq: int = 1) -> bytes:
     """Zeroes both channels (absolute mode) and sends a silent wave."""
-    silent_f = [FREQ_BYTE_MIN] * 4
-    silent_w = [0] * 4
-    return encode_b0(seq, ABS, ABS, 0, 0, silent_f, silent_w, silent_f, silent_w)
+    return encode_b0(seq, ABS, ABS, 0, 0, *SILENCE, *SILENCE)
 
 
 @dataclass(frozen=True)

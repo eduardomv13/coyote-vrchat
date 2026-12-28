@@ -12,6 +12,8 @@ import random
 from dataclasses import dataclass
 from typing import Callable, Dict, Tuple
 
+from .protocol import MAX_HZ, MIN_HZ
+
 Sample = Tuple[float, float]
 
 
@@ -83,9 +85,9 @@ OSC_PATTERNS: Dict[int, str] = {1: "const", 2: "breathing", 3: "staccato"}
 
 
 def sample(key: str, t: float, base_hz: float, base_width: float, seed: int = 0) -> Sample:
-    """Pattern value at time t, already limited to 1..100 Hz and 0..100 width."""
+    """Pattern value at time t, already limited to 1..200 Hz and 0..100 width."""
     hz, width = PATTERNS[key].fn(max(0.0, t), base_hz, base_width, seed)
-    return max(1.0, min(100.0, hz)), max(0.0, min(100.0, width))
+    return max(MIN_HZ, min(MAX_HZ, hz)), max(0.0, min(100.0, width))
 
 
 def labels() -> Dict[str, str]:

@@ -45,10 +45,10 @@ TOOLS = [
     },
     {
         "name": "coyote_set_frequency",
-        "description": "Sets the pulse frequency in Hz (1–100; the Coyote 3.0 cannot exceed 100 Hz).",
+        "description": "Sets the pulse frequency in Hz (1–200; above 100 Hz it feels clearly more intense).",
         "inputSchema": {
             "type": "object",
-            "properties": {"channel": _CHANNEL, "hz": {"type": "number", "minimum": 1, "maximum": 100}},
+            "properties": {"channel": _CHANNEL, "hz": {"type": "number", "minimum": 1, "maximum": 200}},
             "required": ["hz"],
         },
     },

@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.7.0
+
+**Tried in VRChat by the author** (with a hold of 2 seconds, since shortened to 1.25), and checked in Unity and with the offline simulator
+(262 checks). Rebuild the panel on your avatar and upload it again to get this.
+
+- **The frequency slider goes from 10 to 200 Hz** (it ended at 100). It still rests at 50 Hz, which is now near the left end: right is
+  up, left is down. The scale under it reads 10, 50, 100, 150, 200. A program older than this one stops at 100 Hz.
+- **The pattern buttons must be held for 1.25 seconds.** They were easy to brush by accident. The button sinks in while the finger stays
+  on it; leaving sooner changes nothing, and one hold is one change.
+
+## 0.6.0
+
+**Checked in Unity (installed on an avatar, test copy built, Play mode) and with the offline simulator; not tried in VRChat
+yet.** Rebuild the panel on your avatar and upload it again to get this.
+
+- **Menu Coyote > Size**, a radial that scales the whole panel in the game: ×0.5 at 0 %, the size it has in Unity at 50 %,
+  ×2 at 100 %. Everybody sees the same size, and VRChat remembers it (the only setting of the panel that is saved). It adds
+  8 bits of synced memory (42 in all) and one layer to the controller (20).
+
 ## 0.5.0
 
 **Checked in Unity (installed on an avatar, test copy built and inspected) and with the offline simulator (257 checks); not tried

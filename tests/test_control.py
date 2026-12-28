@@ -212,7 +212,8 @@ class AiRules(unittest.TestCase):
     def test_frequency_clamped(self):
         c, _, _ = make()
         c.configure(ai_enabled=True)
-        self.assertEqual(c.set_frequency("A", 200, "ai")["applied"], 100.0)   # 200 Hz does not exist in V3
+        self.assertEqual(c.set_frequency("A", 200, "ai")["applied"], 200.0)
+        self.assertEqual(c.set_frequency("A", 201, "ai")["applied"], 200.0)
         self.assertEqual(c.set_frequency("A", 0, "ai")["applied"], 1.0)
 
     def test_lowering_cap_clamps_what_ai_set(self):

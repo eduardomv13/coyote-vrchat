@@ -312,6 +312,47 @@ class IntensitySync:
 
 
 # ======================================================================================
+# How much wave the device has waiting
+# ======================================================================================
+class WavePacer:
+    """Every B0 with a valid wave gives the Coyote 100 ms more to play, and it plays them one after the other, while a change of
+    the intensity works at once. So wave that was sent too early is heard too late: with a full packet for every early send
+    (a button, each step of the ramp) the waiting wave grew with use, and a shock began with up to half a second of the old
+    frequency at the new power.
+
+    So a channel at zero gets no wave at all (the documented way to keep a channel quiet): when it starts, its first wave plays at
+    once. A channel that is on gets wave only until LEAD is waiting, which is enough to ride out a late packet; a packet
+    in between only carries the intensity."""
+    SLICE = 0.1      # seconds of wave in one packet
+    # once this much is waiting, a packet brings no more (so at most LEAD + SLICE is ever waiting). In the steady rhythm
+    # 0.14 to 0.24 s wait; the answers of a real Coyote took 44 to 141 ms, so a packet may well be 0.1 s late
+    LEAD = 0.2
+
+    def __init__(self, clock: Callable[[], float] = time.perf_counter):
+        self._clock = clock
+        self.reset()
+
+    def reset(self) -> None:
+        self._until = [0.0, 0.0]         # when the wave sent so far will have been played
+        self._on = [False, False]
+
+    def waiting(self, i: int) -> float:
+        return max(0.0, self._until[i] - self._clock())
+
+    def wave(self, i: int, level: int, freq: list, width: list) -> tuple:
+        """(frequencies, wave intensities) of channel `i` for this packet; `level` is the intensity it should have."""
+        self._on[i] = level > 0
+        if not self._on[i] or self.waiting(i) >= self.LEAD:
+            return protocol.NO_WAVE
+        self._until[i] = self._clock() + self.waiting(i) + self.SLICE
+        return freq, width
+
+    def hungry(self) -> bool:
+        """A channel that is on has too little waiting (it just started, or a packet was late): send the next one soon."""
+        return any(on and self.waiting(i) < self.LEAD for i, on in enumerate(self._on))
+
+
+# ======================================================================================
 # Connection + send loop
 # ======================================================================================
 class CoyoteLink:
@@ -334,6 +375,7 @@ class CoyoteLink:
         self.transport = transport
         self.log = log or control.log
         self.sync = IntensitySync()
+        self.pacer = WavePacer()
         self.bf_dirty = True
         self.state = "disconnected"
         self.name = ""
@@ -435,6 +477,7 @@ class CoyoteLink:
                     if self.address:
                         self.settings.device_address = self.address
                     self.sync.reset()
+                    self.pacer.reset()
                     self.bf_dirty = True
                     self._cancel_outage_timer()
                     gap = time.monotonic() - self._lost_at if recovering else None
@@ -587,15 +630,16 @@ class CoyoteLink:
                 await self.transport.write(self._bf())
                 self.bf_dirty = False
             seq, ia, ib, sa, sb = self.sync.next(frame.intensity, now)
-            await self.transport.write(
-                protocol.encode_b0(seq, ia, ib, sa, sb, frame.freq[0], frame.width[0], frame.freq[1], frame.width[1])
-            )
+            waves = [self.pacer.wave(i, frame.intensity[i], frame.freq[i], frame.width[i]) for i in (0, 1)]
+            await self.transport.write(protocol.encode_b0(seq, ia, ib, sa, sb, *waves[0], *waves[1]))
             self.n_writes += 1
             sent_at = time.perf_counter()
             if now - battery_at > 60.0 and (self._battery_task is None or self._battery_task.done()):
                 battery_at = now
                 self._battery_task = asyncio.create_task(self._read_battery())
             next_t += self.PERIOD
+            if self.pacer.hungry():
+                next_t = min(next_t, loop.time() + self.MIN_GAP)
             delay = next_t - loop.time()
             if delay < -1.0:  # stalled for a long time: restart the cadence instead of "catching up"
                 next_t, delay = loop.time(), 0.0

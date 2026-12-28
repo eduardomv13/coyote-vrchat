@@ -85,7 +85,7 @@ class PatternTests(unittest.TestCase):
         for key in patterns.PATTERNS:
             for i in range(0, 1200):
                 hz, w = patterns.sample(key, i * 0.025, 50.0, 100.0, seed=7)
-                self.assertTrue(1.0 <= hz <= 100.0, (key, i, hz))
+                self.assertTrue(1.0 <= hz <= 200.0, (key, i, hz))
                 self.assertTrue(0.0 <= w <= 100.0, (key, i, w))
 
     def test_const(self):

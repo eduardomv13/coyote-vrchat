@@ -3,7 +3,7 @@ import time
 import unittest
 
 from coyote_vrc import protocol
-from coyote_vrc.ble import CoyoteLink, IntensitySync, SimulatedTransport
+from coyote_vrc.ble import CoyoteLink, IntensitySync, SimulatedTransport, WavePacer
 from coyote_vrc.control import Controller
 from coyote_vrc.settings import Settings
 
@@ -76,6 +76,73 @@ class SyncTests(unittest.TestCase):
         self.assertEqual((ia, ib, vb), (self.KEEP, self.ABS, 40))
 
 
+class PacerTests(unittest.TestCase):
+    """How much wave is sent ahead (fake clock)."""
+    WAVE = ([20] * 4, [100] * 4)
+
+    def setUp(self):
+        self.now = 100.0
+        self.p = WavePacer(lambda: self.now)
+
+    def send(self, level, i=0):
+        return self.p.wave(i, level, *self.WAVE)
+
+    def test_a_channel_at_zero_gets_no_wave(self):
+        for _ in range(50):
+            self.assertEqual(self.send(0), protocol.NO_WAVE)
+            self.now += 0.1
+        self.assertEqual(self.p.waiting(0), 0)
+        self.assertFalse(self.p.hungry())
+        self.assertTrue(any(w > 100 for w in protocol.NO_WAVE[1]))        # what makes the device drop it
+
+    def test_nothing_is_added_when_a_channel_goes_to_zero(self):
+        self.send(50)
+        left = self.p.waiting(0)
+        self.assertEqual(self.send(0), protocol.NO_WAVE)
+        self.assertEqual(self.p.waiting(0), left)
+
+    def test_the_first_wave_goes_out_at_once_and_a_reserve_follows(self):
+        self.send(0)
+        self.assertEqual(self.send(50), self.WAVE)
+        self.assertTrue(self.p.hungry())
+        for _ in range(2):
+            self.now += 0.03
+            self.assertEqual(self.send(50), self.WAVE)
+        self.assertFalse(self.p.hungry())
+
+    def test_early_packets_do_not_make_the_queue_longer(self):
+        for _ in range(400):                                                # a packet every 30 ms: 3 times as many as needed
+            self.send(50)
+            self.assertLessEqual(self.p.waiting(0), WavePacer.LEAD + WavePacer.SLICE + 1e-9)
+            self.now += 0.03
+            self.assertGreater(self.p.waiting(0), 0.0)                      # and it never runs dry
+
+    def test_the_channels_are_separate(self):
+        for _ in range(5):
+            self.send(50, i=0)
+        self.assertEqual(self.send(50, i=0), protocol.NO_WAVE)
+        self.assertEqual(self.send(50, i=1), self.WAVE)
+
+
+class PlayingTransport(SimulatedTransport):
+    """A device that plays its waves one after the other (100 ms each) while a new intensity works at once, like the real one."""
+
+    def __init__(self):
+        super().__init__()
+        self.played, self.power, self.most = [], [], 0.0       # (start, frequency byte), (time, intensity) of channel A
+
+    async def write(self, data):
+        await super().write(data)
+        now = time.perf_counter()
+        if data[0] == 0xB0:
+            if not self.power or self.power[-1][1] != self.a:
+                self.power.append((now, self.a))
+            if all(10 <= f <= 240 for f in data[4:8]) and all(w <= 100 for w in data[8:12]):
+                start = max(now, self.played[-1][0] + 0.1) if self.played else now
+                self.played.append((start, data[4]))
+                self.most = max(self.most, start + 0.1 - now)
+
+
 class LinkTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.settings = Settings().validate()
@@ -115,11 +182,35 @@ class LinkTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_waveform_and_frequency_reach_the_wire(self):
         await self.connect()
+        self.control.set_intensity("AB", 20, "gui")
         self.control.set_frequency("A", 10, "gui")      # 100 ms -> byte 100
-        self.assertTrue(await until(lambda: self.b0s()[-1][4:8] == bytes([100] * 4)))
-        last = self.b0s()[-1]
-        self.assertEqual(last[8:12], bytes([100] * 4))   # pulse width: always the maximum
-        self.assertEqual(last[16:20], bytes([100] * 4))
+        width = bytes([100] * 4)                         # pulse width: always the maximum
+        self.assertTrue(await until(lambda: any(w[4:12] == width + width and w[12:20] == bytes([20] * 4) + width for w in self.b0s())))
+
+    async def test_silent_channels_get_no_wave(self):
+        await self.connect()
+        self.control.set_intensity("A", 20, "gui")
+        self.assertTrue(await until(lambda: self.t.a == 20))
+        n = len(self.b0s())
+        self.assertTrue(await until(lambda: len(self.b0s()) > n + 5))
+        later = self.b0s()[n:]
+        self.assertTrue(any(max(w[8:12]) <= 100 for w in later))
+        self.assertTrue(all(max(w[16:20]) > 100 for w in later), "B is at zero")
+
+    async def test_a_shock_starts_with_its_own_frequency_however_many_came_before(self):
+        self.settings.ramp_up_per_s = 400                 # steps of the ramp = extra packets
+        self.t = self.link.transport = PlayingTransport()
+        await self.connect()
+        for n in range(6):
+            self.control.start_shocks({"A": (60, 0.35, 10)}, "remote")       # 10 Hz = byte 100; the channel's own 50 Hz = byte 20
+            self.assertTrue(await until(lambda: self.t.a == 60))
+            self.assertTrue(await until(lambda: self.t.a == 0))
+            await asyncio.sleep(0.15)
+        on = [(t, self.t.power[i + 1][0]) for i, (t, level) in enumerate(self.t.power[:-1]) if level > 0]
+        heard = [f for start, f in self.t.played for a, b in on if start + 0.1 > a + 0.001 and start < b - 0.001]
+        self.assertGreater(len(heard), 12)
+        self.assertEqual(set(heard), {100})
+        self.assertLessEqual(self.t.most, WavePacer.LEAD + WavePacer.SLICE + 0.02)
 
     async def test_ramp_is_gradual(self):
         self.settings.ramp_up_per_s = 200

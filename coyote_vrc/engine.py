@@ -28,7 +28,7 @@ def _to_float(arg) -> Optional[float]:
 
 
 def _osc_hz(arg) -> Optional[float]:
-    """Frequency from the avatar: INTEGER only, in Hz (1..100). Zero and floats are ignored on purpose:
+    """Frequency from the avatar: INTEGER only, in Hz (1..200). Zero and floats are ignored on purpose:
     a parameter that is not initialized yet arrives as 0 and must not drop the frequency to 1 Hz."""
     if isinstance(arg, bool) or not isinstance(arg, int) or arg <= 0:
         return None
@@ -250,7 +250,7 @@ class Engine:
 
     # ------------------------------------------------------------------ remote control (see remote.py)
     _REMOTE_KEYS = ("remote_name", "remote_minutes", "remote_max_pct", "remote_max_s", "remote_pause_s", "remote_channel_a",
-                    "remote_channel_b", "remote_chatbox")
+                    "remote_channel_b", "remote_hz", "remote_chatbox")
 
     def configure_remote(self, **kw) -> set:
         unknown = set(kw) - set(self._REMOTE_KEYS)

@@ -109,7 +109,7 @@ class Settings:
     osc_param_a: str = "CoyoteA"
     osc_param_b: str = "CoyoteB"
     osc_param_stop: str = "CoyoteStop"
-    osc_param_freq: str = "CoyoteFreq"   # Int in Hz (1..100) -> frequency of BOTH channels
+    osc_param_freq: str = "CoyoteFreq"   # Int in Hz (1..200) -> frequency of BOTH channels
     osc_param_zero_a: str = "CoyoteZeroA"   # Bool: true = channel A to 0 right now (the panel's ZERO button)
     osc_param_zero_b: str = "CoyoteZeroB"
     osc_param_pattern: str = "CoyotePattern"   # Int: 1 constant, 2 breathing, 3 staccato (patterns.OSC_PATTERNS)
@@ -151,9 +151,10 @@ class Settings:
     remote_minutes: int = 60          # how long a link works
     remote_max_pct: int = 30          # the most a remote shock can have: % of the channel's ceiling...
     remote_max_s: int = 5             # ... and seconds
-    remote_pause_s: int = 5           # pause between the end of a remote shock and the next one
+    remote_pause_s: int = 5           # pause between the end of a remote shock and the next one on the same channel
     remote_channel_a: bool = True
     remote_channel_b: bool = True
+    remote_hz: bool = True            # they choose the frequency of each shock (off: the channel's own)
     remote_chatbox: bool = True       # say the numbers in the VRChat chatbox, as for a contact (if the chatbox message is on)
     # --- AI
     ai_enabled: bool = False          # NOT persisted: always starts off
@@ -200,14 +201,14 @@ class Settings:
         self.shock_enabled = bool(self.shock_enabled)
         self.chatbox_enabled = bool(self.chatbox_enabled)
         try:
-            self.default_freq_hz = max(1.0, min(100.0, float(self.default_freq_hz)))
+            self.default_freq_hz = max(1.0, min(200.0, float(self.default_freq_hz)))
         except (TypeError, ValueError):
             self.default_freq_hz = 50.0
         self.osc_host = str(self.osc_host or "127.0.0.1")
         for name in ("osc_param_a", "osc_param_b", "osc_param_stop", "osc_param_freq", "osc_param_zero_a",
                      "osc_param_zero_b", "osc_param_pattern"):
             setattr(self, name, str(getattr(self, name) or "").strip())
-        for name, lo, hi, default in (("dps_freq_far_hz", 1, 100, 10), ("dps_freq_near_hz", 1, 100, 100),
+        for name, lo, hi, default in (("dps_freq_far_hz", 1, 200, 10), ("dps_freq_near_hz", 1, 200, 100),
                                       ("dps_power_min_pct", 0, 100, 50), ("dps_power_max_pct", 0, 100, 100),
                                       ("dps_socket_range_cm", 2, 45, 20),
                                       ("dps_release_ms", 0, 2000, 300), ("dps_silence_timeout_s", 0, 600, 30)):
@@ -220,7 +221,7 @@ class Settings:
         for name, lo, hi, default in (("remote_minutes", 5, 1440, 60), ("remote_max_pct", 1, 100, 30),
                                       ("remote_max_s", 1, 30, 5), ("remote_pause_s", 0, 300, 5)):
             setattr(self, name, _clamp_int(getattr(self, name), lo, hi, default))
-        for name in ("remote_channel_a", "remote_channel_b", "remote_chatbox"):
+        for name in ("remote_channel_a", "remote_channel_b", "remote_hz", "remote_chatbox"):
             setattr(self, name, bool(getattr(self, name)))
         self.ai_enabled = bool(self.ai_enabled)
         self.osc_enabled = bool(self.osc_enabled)

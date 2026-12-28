@@ -54,8 +54,8 @@ On top of that, this panel adds risks of its own:
   panel 200 produces 80. **Set the ceiling in the program to the highest intensity you would accept from a stranger.**
 - Keep the program's **rise speed limit** on, and a **STOP** within reach: the menu button (`CoyoteStop`), the program's
   STOP ALL button, and the device's own physical controls.
-- The avatar never saves an intensity: all the panel's parameters have default 0 (frequency 50, pattern constant) and "Saved" off, so
-  loading the avatar starts from zero. The program also starts every channel at zero and ramps increases.
+- The avatar never saves an intensity: every parameter that touches the power has default 0 (frequency 50, pattern constant) and
+  "Saved" off, so loading the avatar starts from zero. (Only the panel's *Size* is saved.) The program also starts every channel at zero and ramps increases.
 - The numbers on the plate and the "Show panel" / "Lock in world" states are **synced**: everyone in the instance can see
   the panel and read its values.
 - While the panel is installed, it writes `CoyoteA` and `CoyoteB` on every frame. **Do not also drive those two
@@ -79,16 +79,17 @@ animator does not run, so the plate shows zeros until you play.*
 | **A** / **B** gold grips | A **boost**: grab and drag **sideways** along the bar and the value rises by up to **+40** above what it was when you grabbed it (0 at the left end of the bar, +40 at the right end, in steps of 2; never above 200). **Let go and the value goes back to what it was** while the grip springs back. Pulling forward, backward, up or down, or to the left of the rest position, does not raise it (see [how the sliders work](#how-the-sliders-work)). Grabbing without pulling does not change it. A grip can also be *posed* (grab, then pull the trigger/click) to lock it where it is; a posed grip keeps its boost until the pose is released. |
 | **−** / **+** buttons (per channel) | Touch with a fingertip = ±10, limited to 0…200. One step per touch; a finger left on the button does not repeat. They set the level that stays. While that channel's grip is in somebody's hand they do nothing; while it is *posed* (locked) they move the level under the boost, and − takes 10 off the boost itself when the level is already 0. |
 | **A** / **B** letter buttons, marked **ZERO** | Touch = that channel to 0 at once, on the panel and in the PC program (also a level set in the program's window, and a running shock). A grip held or posed at that moment adds nothing until it is let go. |
-| **Hz** gold grip | The frequency of both channels. It rests in the **middle = 50 Hz**; drag it right for up to **100 Hz** and left for down to **10 Hz**. Let go and it goes back to 50; pose it (lock it) to keep a frequency. |
-| **CONSTANT** / **BREATHING** / **STACCATO** | Touch = the PC program plays that pattern. The bright frame shows the one in use (everybody sees it). Starts at constant. The level and the frequency stay as they are. |
+| **Hz** gold grip | The frequency of both channels. It rests at **50 Hz**, near the left end; drag it right for up to **200 Hz** and left for down to **10 Hz**. Let go and it goes back to 50; pose it (lock it) to keep a frequency. |
+| **CONSTANT** / **BREATHING** / **STACCATO** | Keep a finger on it for **1.25 seconds** = the PC program plays that pattern (a shorter touch does nothing; the button sinks in while you hold it). The bright frame shows the one in use (everybody sees it). Starts at constant. The level and the frequency stay as they are. |
 | Plate numbers | Channel A, channel B and frequency, always readable (unlit). The numbers beside the −/+ buttons are the **whole value** (level + boost). The scale printed under their bars reads **0, +10 … +40**: the bar is the boost, and a thin marker on it shows the current boost. The Hz bar reads 10, 30, 50, 75, 100. |
 | Menu **Coyote > Show panel** | Shows/hides the panel in your hand. Showing it also puts it back in your hand if it was locked in the world. |
+| Menu **Coyote > Size** | A radial that makes the whole panel smaller or bigger: ×0.5 at 0 %, the size you gave it in Unity at 50 % (the default), ×2 at 100 %. Everybody sees the same size and VRChat remembers it. A custom build grows away from the hand, so it does not cover it; the ready-made prefab grows around its own center. The touch sensors and grab radii scale with it. |
 | Menu **Coyote > Lock in world** | The panel stays where it is (VRChat's constraint "Freeze To World"), so you can leave it standing and use both hands, or let others use it. |
 | Menu **Coyote > Zero channels** | Sets A and B to 0 on the panel and in the PC program. A grip that is being held at that moment adds nothing more until it is let go. |
 | Menu **Coyote > STOP** | Sets `CoyoteStop`: the program's latched emergency stop (only the program window can re-enable it), and also zeroes the panel (a grip that is being held adds nothing more until it is let go). |
 
 At size 1 the panel is 50 cm × 36 cm (the ready-made prefab sizes itself to the avatar's forearm), and in the game it is
-**off by default**: the "Show panel" toggle turns it on.
+**off by default**: the "Show panel" toggle turns it on. The menu's *Size* radial changes the size in the game.
 
 ## Requirements
 
@@ -176,7 +177,7 @@ Undo; the generated assets are not.
 
 All inside one `Coyote Panel` child object:
 
-- Modular Avatar *Merge Animator* (the 19-layer FX controller), *Parameters*, *Menu Installer* + menu items, *Object
+- Modular Avatar *Merge Animator* (the 20-layer FX controller), *Parameters*, *Menu Installer* + menu items, *Object
   Toggle* and *Bone Proxy* components;
 - a `VRCParentConstraint` that follows the hand (and "Freeze To World" for the lock);
 - the panel itself: 3 PhysBones (the slider grips), 18 contact receivers (two per touch button), 17 renderers with 5
@@ -247,8 +248,8 @@ the prefab with `CoyotePanelPrefabBuilder.Rebuild()`):
 |---|---|---|---|
 | `CoyoteA` | float | `0…1` = panel value ÷ 200, updated every frame | channel A target, as a fraction of the program's ceiling |
 | `CoyoteB` | float | same, channel B | channel B |
-| `CoyoteFreq` | **int**, Hz | `10…100`, default 50 | frequency of both channels (the program ignores 0 and non-integers) |
-| `CoyotePattern` | **int** | `1` constant (default), `2` breathing, `3` staccato; `0` for a moment when the lit button is touched again | the pattern (the program ignores 0 and any other number) |
+| `CoyoteFreq` | **int**, Hz | `10…200`, default 50 | frequency of both channels (the program ignores 0 and non-integers) |
+| `CoyotePattern` | **int** | `1` constant (default), `2` breathing, `3` staccato; `0` for a moment when the lit button is held again | the pattern (the program ignores 0 and any other number) |
 | `CoyoteStop` | bool | `true` while you press STOP | the latched emergency stop |
 | `CoyoteZeroA`, `CoyoteZeroB` | bool | `true` while that channel's **ZERO** button (or *Zero channels*) is pressed | that channel to 0 at once |
 
@@ -258,7 +259,7 @@ your own client).
 
 ### Parameter budget
 
-The panel needs 12 avatar parameters and adds **34 bits** of synced parameter memory (VRChat's limit is 256 bits per
+The panel needs 13 avatar parameters and adds **42 bits** of synced parameter memory (VRChat's limit is 256 bits per
 avatar):
 
 | Parameter | Type | Synced | Bits |
@@ -267,13 +268,14 @@ avatar):
 | `CoyotePattern` | int | yes | 8 |
 | `CoyotePad/ValA`, `CoyotePad/ValB` (the numbers on the plate) | int | yes | 8 + 8 |
 | `CoyotePad/Show`, `CoyotePad/Anchor` | bool | yes | 1 + 1 |
+| `CoyotePad/Size` (the *Size* radial, saved) | float | yes | 8 |
 | `CoyoteA`, `CoyoteB`, `CoyoteStop`, `CoyoteZeroA`, `CoyoteZeroB`, `CoyotePad/Zero` | float / bool | no (local only) | 0 |
 
 The PhysBone and contact parameters (`CoyotePad/PbA_Stretch`, `…_IsGrabbed`, `…_IsPosed`, `CoyotePad/AMinus_TouchSelf`
 and so on) are not part of the avatar's expression parameters, so they are not synced and do not count. The author's avatar, with everything else it
 has, came to **162 / 256** with the panel in a built test copy.
 
-### The FX controller (19 layers)
+### The FX controller (20 layers)
 
 All layers have Write Defaults on and are merged by Modular Avatar (*Match Avatar Write Defaults* is on, so it
 converts them if your avatar uses Write Defaults off).
@@ -283,8 +285,8 @@ converts them if your avatar uses Write Defaults off).
 | `CoyotePad_Mirror` | Copies the synced numbers to local floats for the display, and writes `CoyoteA = ValA/200`, `CoyoteB = ValB/200`. Loops every frame. |
 | `CoyotePad_TrackA`, `_TrackB` | The boost. When a grip is grabbed or posed it remembers the channel's value (`CoyotePad/BaseA`/`BaseB`, local, not synced), then jumps straight to the one of 21 `Boost +0 … +40` states where the PhysBone stretch is (one frame, however far it moved); each state writes *remembered value + its boost* and `CoyoteA`/`B`. When the grip is neither grabbed nor posed it puts the remembered value back. The boost stops where it would pass 200, and it only grows while the grip is grabbed (not while it is just posed). A grip that is let go again before the first step (a one-frame touch of the knob) goes straight back to idle and changes nothing. If "Zero channels", STOP or that channel's **ZERO** button is used while the grip is held, the layer parks in a `Latched` state (channel at 0) that adds nothing until the grip is let go. |
 | `CoyotePad_StepA`, `_StepB` | −/+ touch buttons: ±10 per touch, no repeat, a press lasts at least 0.1 s (contact chatter adds no steps). A touch that begins while that channel's grip is grabbed never counts (`Blocked` until the finger leaves). While the grip is only posed they move the remembered value and the value together; with a remembered value of 0, − raises `CoyotePad/CutA`/`CutB` and the Track layer takes 10 off the boost. |
-| `CoyotePad_Freq` | The Hz slider: 50 in the middle, the PhysBone's stretch copied to 50…100 and its squish to 50…10 every frame while it is grabbed or posed; back to 50 when it is let go. |
-| `CoyotePad_Pattern` | The pattern buttons: write 1, 2 or 3 to `CoyotePattern` (first 0 for 0.1 s if it is that number already, because VRChat only sends changes). |
+| `CoyotePad_Freq` | The Hz slider: 50 at rest, the PhysBone's stretch copied to 50…200 and its squish to 50…10 every frame while it is grabbed or posed; back to 50 when it is let go. |
+| `CoyotePad_Pattern` | The pattern buttons: after a finger stayed for 1.25 s (`PATTERN_HOLD`), write 1, 2 or 3 to `CoyotePattern` (first 0 for 0.1 s if it is that number already, because VRChat only sends changes). |
 | `CoyotePad_PatternLamp` | Moves the bright frame to the pattern in use. |
 | `CoyotePad_Clamp` | Safety clamp at 200. |
 | `CoyotePad_Zero` | "Zero channels" and STOP set A and B (and the remembered values) to 0, and raise `CoyoteZeroA`/`B`. |
@@ -293,6 +295,7 @@ converts them if your avatar uses Write Defaults off).
 | `CoyotePad_Anchor` | "Lock in world": animates `FreezeToWorld` on the constraint. |
 | `CoyotePad_PressA`, `_PressB`, `_PressP`, `_PressZ` | The button "click" (blendshapes on the plate mesh). |
 | `CoyotePad_Display` | Direct blend trees that move the digits (texture offset) and the markers on the bars (the boost, from the local floats `CoyotePad/BoostA_f`/`BoostB_f`, 0…40, and the frequency). |
+| `CoyotePad_Size` | The menu's *Size* radial: a blend tree on `CoyotePad/Size` that scales `Container` (×0.5 … ×1 … ×2). |
 
 Two VRChat quirks the controller is built around, so you do not trip on them if you edit it: animating a vector
 property (`material._MainTex_ST`, `m_LocalPosition`) needs **all** its components or the missing ones become 0, and a
@@ -302,9 +305,15 @@ and duration 0 to loop).
 Performance cost, as built: 3 PhysBone components (6 bone transforms), 18 local-only contact receivers (they do not
 count toward the avatar's contact rank; the DPS sensors add 3 per socket, also local only), 17 renderers with 5
 materials (19 material slots), about 5.5 MB of texture memory (two uncompressed textures, no mipmaps, so the thin digits
-stay sharp), and the controller's 19 layers.
+stay sharp), and the controller's 20 layers.
 
 ## What has been tested
+
+**The 0.6.0 change (the *Size* radial), checked on 2026-12-21 without VRChat:** installed on the author's avatar, a test copy
+built with Modular Avatar and VRCFury has the radial in the Coyote menu, the 20 panel layers with every animation binding
+resolved and 170/256 bits of synced memory. In the editor's Play mode, with the shipped controller on the shipped prefab,
+the radial scaled the panel to ×0.5, ×1 and ×2 and the three PhysBone grips stayed on their bars. **Not tried in VRChat
+yet.** To look at there: grabbing a grip and touching the buttons at the smallest and biggest sizes.
 
 **The 0.5.0 changes (+40 boost, Hz slider, pattern buttons, −/+ under a locked slider, bigger touch sensors), checked on 2026-12-18
 without VRChat:** installed on the author's avatar (SDK 3.10.6, Modular Avatar 1.16.2, VRCFury); in a VRCFury test copy the 19
@@ -419,7 +428,7 @@ A dead zone at the start of the travel hides what is left (the first boost step 
 ### The frequency slider
 
 Its grip rests in the middle of the bar, so it uses both directions of the same kind of bone: pulling right **stretches** it
-(50 → 100 Hz), pulling left **squishes** it (50 → 10 Hz). VRChat reports each as 0 to 1 of its maximum, which is reached at the
+(50 → 200 Hz), pulling left **squishes** it (50 → 10 Hz). VRChat reports each as 0 to 1 of its maximum, which is reached at the
 ends of the bar. While the grip is grabbed or posed the frequency follows it every frame; letting go sets 50 again.
 
 ### The boost
@@ -499,7 +508,7 @@ printed button, less the radius of a fingertip, and it reaches only **12 mm** in
 | The slider only adds 40 and then goes back | That is on purpose: the slider is a boost of up to +40 on top of the level set with the −/+ buttons, and letting go gives the old level back. |
 | The −/+ buttons do nothing | If someone (or you) is holding that channel's grip, the buttons are ignored until it is let go. (A grip that is only *posed* does not block them.) |
 | A pattern button lights up but the program does not change | The program is older than the pattern buttons, or its *Pattern parameter* (Extras > VRChat OSC) has another name. Also do **Options > OSC > Reset Config** in VRChat once after uploading. |
-| "Parameter memory exceeded" on upload | The panel adds 34 bits. Free some elsewhere, or remove the panel. |
+| "Parameter memory exceeded" on upload | The panel adds 42 bits. Free some elsewhere, or remove the panel. |
 | The Coyote submenu is not in the radial menu | The root menu is probably full (8 controls). Move the `Coyote` submenu (Install Target on its Menu Installer). |
 | The digits look blurry | The two textures were re-imported with other settings. In the Project window select the package's `Textures/*.png`: Mip Maps off, Wrap Mode Clamp, Compression None. |
 

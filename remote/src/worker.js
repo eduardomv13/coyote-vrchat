@@ -10,11 +10,12 @@ import { DurableObject } from "cloudflare:workers";
 const ROOM_PATH = /^\/ws\/([0-9a-f]{24})$/;
 const MAX_GUESTS = 8;
 const MAX_MESSAGE = 4096;           // characters
+const MAX_WRAPPED = 8192;           // characters of a guest's message inside the one to the host, where JSON can make it 6 times longer
 const RATE = 5, BURST = 20;         // messages per second a guest may keep up, and how many at once
 const OPEN = 1;                     // WebSocket.readyState
 
 // close codes the page and the program understand
-const ENDED = 4001, FULL = 4002, REMOVED = 4003, REPLACED = 4004, TOO_FAST = 4008, TOO_BIG = 1009;
+const ENDED = 4001, FULL = 4002, REMOVED = 4003, REPLACED = 4004, UNUSED = 4005, TOO_FAST = 4008, TOO_BIG = 1009;
 
 export default {
   async fetch(request, env) {
@@ -57,19 +58,30 @@ export class Room extends DurableObject {
     if (isHost) {
       for (const old of this.open("host")) old.close(REPLACED, "replaced");
       this.ctx.acceptWebSocket(server, ["host"]);
-      server.serializeAttachment({ host: true });
+      // a program that says who should keep their place ("keep") sends this header; 1.8.0 does not
+      server.serializeAttachment({ host: true, slots: request.headers.get("X-Host-Slots") === "1" });
       for (const ws of guests) send(server, JSON.stringify({ t: "join", g: ws.deserializeAttachment().g }));
-    } else if (guests.length >= MAX_GUESTS) {
+    } else if (guests.length >= MAX_GUESTS && !this.makeRoom(guests)) {
       server.accept();
       server.close(FULL, "full");
     } else {
       const g = crypto.randomUUID().replaceAll("-", "").slice(0, 12);
       this.ctx.acceptWebSocket(server, ["guest", g]);
-      server.serializeAttachment({ g, left: BURST, at: Date.now() });
+      server.serializeAttachment({ g, left: BURST, at: Date.now(), since: Date.now() });
       if (this.open("host").length) this.toHost({ t: "join", g });
       else send(server, '{"t":"offline"}');
     }
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /** Closes the page that has been open the longest without asking to join, so that silent pages cannot fill the link. */
+  makeRoom(guests) {
+    if (!this.open("host").some((ws) => ws.deserializeAttachment().slots)) return false;
+    const silent = guests.filter((ws) => !ws.deserializeAttachment().keep)
+      .sort((a, b) => a.deserializeAttachment().since - b.deserializeAttachment().since);
+    if (!silent.length) return false;
+    silent[0].close(UNUSED, "unused");
+    return true;
   }
 
   webSocketMessage(ws, data) {
@@ -81,6 +93,7 @@ export class Room extends DurableObject {
       me.at = now;
       if (me.left < 0) return ws.close(TOO_FAST, "too fast");
       ws.serializeAttachment(me);
+      if (JSON.stringify({ t: "msg", g: me.g, d: data }).length > MAX_WRAPPED) return ws.close(TOO_BIG, "too big");
       return this.toHost({ t: "msg", g: me.g, d: data });
     }
     let m;
@@ -88,6 +101,8 @@ export class Room extends DurableObject {
     if (!m || typeof m !== "object") return;
     if (m.t === "to" && typeof m.g === "string" && typeof m.d === "string") {
       for (const guest of this.open(m.g)) send(guest, m.d);
+    } else if (m.t === "keep" && typeof m.g === "string") {
+      for (const guest of this.open(m.g)) guest.serializeAttachment({ ...guest.deserializeAttachment(), keep: m.on === true });
     } else if (m.t === "kick" && typeof m.g === "string") {
       for (const guest of this.open(m.g)) guest.close(REMOVED, "removed");
     } else if (m.t === "end") {

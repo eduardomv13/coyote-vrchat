@@ -68,7 +68,7 @@ an intensity ceiling, a latched emergency stop, and an optional watchdog. Detail
   [have an AI assistant install it](unity/README.md#let-an-ai-assistant-install-it). It is a separate piece: see
   [unity/README.md](unity/README.md#quick-start-ready-made-prefab).
 - **One file to run**: `CoyoteVRChat.exe` (no Python needed), with its own logo. See [Install](#1-install).
-- 472 automated tests (protocol, Bluetooth with a simulated Coyote, send delay, OSC, API, MCP, interface logic, the
+- 487 automated tests (protocol, Bluetooth with a simulated Coyote, send delay, OSC, API, MCP, interface logic, the
   shock trigger, DPS, the packaging, and checks on the Unity package that do not need Unity).
 
 **Tested on:** Windows 11, a real Coyote 3.0, and VRChat on PC. The automated tests use a simulated Coyote. Other
@@ -148,7 +148,7 @@ five tabs:
 | Tab | Panel | What it is for |
 |---|---|---|
 | **Coyote settings** | Bluetooth connection | Scan, connect, disconnect, battery, errors, automatic reconnection and how long the power is kept through a drop, **Instant send** |
-| | Channel A / Channel B | Intensity 0–200 (slider, −10/−1/+1/+10, Zero) and frequency 1–100 Hz. There is no pulse width slider: every pulse goes out at full width (100), the strongest setting. The ▼ on the slider shows the value actually going out during the ramp-up; the red mark is the ceiling |
+| | Channel A / Channel B | Intensity 0–200 (slider, −10/−1/+1/+10, Zero) and frequency 1–200 Hz. There is no pulse width slider: every pulse goes out at full width (100), the strongest setting. The ▼ on the slider shows the value actually going out during the ramp-up; the red mark is the ceiling |
 | | Patterns | Constant, Breathing, Pulses, Heartbeat, Ramp, Frequency sweep, Random, Staccato; speed, channels and A/B alternation |
 | | Safety limits | A separate intensity ceiling for channel A and for channel B, maximum rise speed, OSC watchdog |
 | **Shock contact** | Shock contact trigger | The on/off switch (always starts off), what the trigger is doing, the last touch, and test buttons (A+B, A, B) |
@@ -157,7 +157,7 @@ five tabs:
 | | VRChat chatbox message | The message sent to the chatbox when a shock starts, how long it stays, the port, and a test button |
 | **Remote control** | Remote control link | Make, copy and end the link, how long it works, and the name shown on the page |
 | | People | Who asks to join (*Let in* / *Refuse*), who is in (*Remove*), and what they did |
-| | Remote limits | The highest power and the longest duration of a remote shock, the pause between shocks, and the channels |
+| | Remote limits | The highest power and the longest duration of a remote shock, the pause between shocks, the channels, and whether they choose the frequency |
 | **DPS penetration** | DPS penetration control | Off / distance → frequency / distance → power, which channels, and what is being sent |
 | | Distance → frequency / → power | The two ends of each mode |
 | | Sockets on your avatar | The sockets seen, how close each one is, and the channel(s) it drives |
@@ -183,7 +183,7 @@ from the sliders, VRChat or the AI.
 | `CoyoteA` | float 0–1 (or int/bool) | 0 = zero, 1 = the configured **ceiling** (200 by default) on channel A |
 | `CoyoteB` | float 0–1 (or int/bool) | same, channel B |
 | `CoyoteStop` | bool | `true` triggers the same emergency stop as the window (stays latched until you re-enable it) |
-| `CoyoteFreq` | **int**, Hz (1–100) | frequency of **both** channels at once. Only integers count: `0` and floats are ignored (a parameter that is not initialized yet arrives as 0 and must not drop the frequency to 1 Hz). Values above 100 become 100 |
+| `CoyoteFreq` | **int**, Hz (1–200) | frequency of **both** channels at once. Only integers count: `0` and floats are ignored (a parameter that is not initialized yet arrives as 0 and must not drop the frequency to 1 Hz). Values above 200 become 200 |
 | `CoyotePattern` | **int** | the pattern: `1` constant, `2` breathing, `3` staccato. Any other number is ignored |
 | `CoyoteZeroA` / `CoyoteZeroB` | bool | `true` puts that channel at 0 at once (level, ramp and shock), whatever set it |
 | `CoyoteDPS/<socket>/Sock`, `/Pen`, `/Root` | float 0–1 | the [DPS](#dps-penetration-sps3) sensors of one socket |
@@ -288,10 +288,11 @@ you change avatar, every socket counts as disconnected. **Not yet tried in VRCha
 Somebody else can give you shocks from their browser. They need nothing but the link: no program, no account, no VRChat.
 
 1. On the **Remote control** tab, set the limits: the highest power (30 % by default), the longest duration (5 s) and the pause
-   between shocks (5 s).
+   between shocks (5 s, on each channel).
 2. Click **Create remote link**. It is copied: paste it to the person.
 3. They open it, type a name and ask to join. The program rings and shows the name: click **Let in**.
-4. They choose the channel, the power and the duration, and press **Shock**. **End it** (or closing the program) ends everything.
+4. They see one card per channel, with the intensity, the duration and the frequency, and a **Shock** button on each; **Shock A + B**
+   fires both, each with its own settings. **End it** (or closing the program) ends everything.
 
 How it is kept safe:
 
@@ -329,9 +330,12 @@ Start the program with `--simulate` if you do not want the real device to react.
 
 ## 5. Coyote 3.0 limits (read this)
 
-- **Frequency: 1 to 100 Hz, not 200.** In the V3 protocol the frequency is sent as a *period in milliseconds*
-  (10 to 1000 ms). That gives a maximum of **100 Hz** and a minimum of **1 Hz**. Above 100 Hz simply does not exist on
-  the device, so the program caps it at 100 and never sends a value the device would discard.
+- **Frequency: 1 to 200 Hz, and above 100 Hz it is unofficial.** The frequency is sent as a *period in milliseconds*.
+  DG-LAB documents 10 to 1000 ms (100 to 1 Hz) and its own app stops at 100 Hz, but the device also plays 5 to 9 ms, as
+  [Howl](https://github.com/Amethyst-Sysadmin/Howl) and [restim-coyote3](https://github.com/breadfan-69/restim-coyote3) do. The
+  period is a whole number, so above 100 Hz only **111, 125, 143, 167 and 200 Hz** exist: anything between them plays the
+  nearest. More pulses per second is also more energy: it feels stronger at the same intensity and can go numb, so lower
+  the intensity before you go up.
 - **Intensity: 0 to 200.** The program writes each channel's ceiling into the device itself (the protocol's `BF` command,
   "soft limit") on every connection and uses 200 by default. If your device does not go above a lower value, check
   the limit configured in the device / DG-LAB app.

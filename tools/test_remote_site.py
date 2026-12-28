@@ -49,7 +49,8 @@ class Page:
         self.room, real = tail.split(".")
         self.secret = secret or real
         self.who, self.n, self.nonce, self.state, self.results, self.code = who, 0, None, None, [], None
-        self.ws = connect(site.replace("http", "ws", 1) + "/ws/" + self.room, compression=None, open_timeout=10).__enter__()
+        self.ws_url = site.replace("http", "ws", 1) + "/ws/" + self.room
+        self.ws = connect(self.ws_url, compression=None, open_timeout=10).__enter__()
 
     def read(self, seconds=0.0):
         end = time.time() + seconds
@@ -90,9 +91,9 @@ class Page:
         self.wait(lambda: self.nonce)
         self.send({"t": "ask", "name": name, "who": self.who})
 
-    def shock(self, ch="AB", pct=20, s=1):
+    def shock(self, ch="AB", pct=20, s=1, **each):
         before = len(self.results)
-        self.send({"t": "shock", "ch": ch, "pct": pct, "s": s})
+        self.send({"t": "shock", "id": 1, "c": each} if each else {"t": "shock", "ch": ch, "pct": pct, "s": s})
         self.wait(lambda: len(self.results) > before, 4)
         return self.results[-1] if len(self.results) > before else None
 
@@ -131,14 +132,19 @@ def main() -> int:
         check("a shock of 20% on A", res["ok"] and until(lambda: out() == [40, 0], 1), (res, out()))
         check("a second one at once is refused", fox.shock("A")["ok"] is False)
         check("it ends by itself", until(lambda: out() == [0, 0], 3), out())
-        until(lambda: control._clock() >= remote._session.next_at)
+        free = lambda: until(lambda: control._clock() >= max(remote._session.next_at.values()))
+        free()
+        res = fox.shock(A={"pct": 10, "s": 1, "hz": 200}, B={"pct": 25, "s": 2, "hz": 20})
+        check("each channel with its own power, duration and frequency", res["ok"] and until(lambda: out() == [20, 50], 1) and
+              until(lambda: out() == [0, 50], 2) and until(lambda: out() == [0, 0], 2) and "at 20 Hz" in res["text"], (res, out()))
+        free()
         res = fox.shock("AB", 100, 30)
         left = control.snapshot()["shock"]["remaining_s"]
         check("asking for 100% and 30 s gives the limits: 30% and 2 s", res["ok"] and until(lambda: out() == [60, 60], 1) and left <= 2, (res, out(), left))
         fox.send({"t": "stop"})
         check("the page's stop button ends it at once", until(lambda: out() == [0, 0], 1), out())
 
-        until(lambda: control._clock() >= remote._session.next_at)
+        free()
         shocks = lambda: people()["Fox the friend"]["shocks"]
         before = shocks()
         packed = fox.pack({"t": "shock", "ch": "A", "pct": 5, "s": 1})
@@ -185,6 +191,22 @@ def main() -> int:
         remote.refuse("b" * 32)
         check("somebody who is not let in is told so", owl.wait(lambda: owl.state and owl.state["you"] == "refused"), owl.state)
 
+        # what an attacker with the link can send must not close the program's own connection
+        socket = remote._session.ws
+        swollen = connect(owl.ws_url, compression=None).__enter__()
+        swollen.send("\x01" * 4090)                 # JSON writes each of these with 6 characters
+        time.sleep(0.8)
+        check("a message that grows on the way does not cut the program off", remote._session.ws is socket and socket is not None)
+        swollen.close()
+        silent = [connect(owl.ws_url, compression=None).__enter__() for _ in range(10)]
+        wolf = Page(link, "c" * 32)
+        wolf.join("Wolf")
+        check("pages that never ask cannot fill the link", until(lambda: "Wolf" in people()), (wolf.code, people()))
+        for w in silent + [connect(owl.ws_url, compression=None).__enter__() for _ in range(10)]:
+            w.close()
+        wolf.read(0.5)
+        check("... and somebody who asked keeps the place", wolf.code is None, wolf.code)
+
         flood = Page(link, "d" * 32)
         flood.wait(lambda: flood.nonce)
         try:
@@ -196,8 +218,8 @@ def main() -> int:
         check("flooding closes the connection", flood.code in (4003, 4008), flood.code)
 
         remote.close(wait=3)
-        owl.wait(lambda: owl.code is not None)
-        check("ending the link closes every page", owl.code == 4001, owl.code)
+        wolf.wait(lambda: wolf.code is not None)
+        check("ending the link closes every page", wolf.code == 4001, wolf.code)
         late = Page(link, "c" * 32)
         late.read(1.0)
         check("the old link leads nowhere", late.state == "offline" and late.nonce is None, late.state)

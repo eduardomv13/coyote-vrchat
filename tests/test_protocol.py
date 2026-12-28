@@ -71,7 +71,7 @@ class Frequency(unittest.TestCase):
         self.assertEqual(p.period_ms_to_byte(750), 215)
 
     def test_out_of_range_falls_back_to_10(self):
-        self.assertEqual(p.period_ms_to_byte(5), 10)
+        self.assertEqual(p.period_ms_to_byte(4), 10)
         self.assertEqual(p.period_ms_to_byte(1001), 10)
 
     def test_hz_to_byte_key_points(self):
@@ -80,8 +80,15 @@ class Frequency(unittest.TestCase):
         self.assertEqual(p.hz_to_byte(10), 100)    # 100 ms
         self.assertEqual(p.hz_to_byte(1), 240)     # 1000 ms
 
-    def test_hz_limits_are_clamped_to_1_100(self):
-        self.assertEqual(p.hz_to_byte(200), 10)    # 200 Hz does not exist in V3: becomes 100 Hz
+    def test_above_100_hz_the_period_goes_down_to_5_ms(self):
+        # not in the documentation, but the device plays it (Howl and restim-coyote3 send the same bytes)
+        self.assertEqual([p.hz_to_byte(hz) for hz in (111, 125, 143, 167, 200)], [9, 8, 7, 6, 5])
+        self.assertEqual(p.byte_to_hz(5), 200.0)
+        self.assertEqual(p.sanitize_slices([200] * 4, [100] * 4), ([5] * 4, [100] * 4))
+        self.assertEqual((p.SILENCE[0], p.NO_WAVE[0]), ([10] * 4, [10] * 4))      # these stay inside the documented range
+
+    def test_hz_limits_are_clamped_to_1_200(self):
+        self.assertEqual(p.hz_to_byte(300), 5)
         self.assertEqual(p.hz_to_byte(0.1), 240)
         self.assertEqual(p.hz_to_byte(-5), 240)
 
@@ -96,7 +103,7 @@ class Frequency(unittest.TestCase):
             prev = b
 
     def test_byte_to_hz_roundtrip(self):
-        for hz in (1, 2, 3, 5, 10, 20, 50, 100):
+        for hz in (1, 2, 3, 5, 10, 20, 50, 100, 125, 200):
             back = p.byte_to_hz(p.hz_to_byte(hz))
             self.assertAlmostEqual(back / hz, 1.0, delta=0.05, msg=(hz, back))
 

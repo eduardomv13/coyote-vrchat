@@ -17,7 +17,7 @@ VRChat Avatars SDK (3.x) tools — no extra packages required.
 |---|---|---|
 | `CoyoteA` | Float | `0`–`1`. `1` = the intensity **ceiling** set in the program (200 by default). Channel A |
 | `CoyoteB` | Float | `0`–`1`. Same, channel B |
-| `CoyoteFreq` | **Int** | `1`–`100` Hz for **both** channels. `0` and floats are ignored on purpose |
+| `CoyoteFreq` | **Int** | `1`–`200` Hz for **both** channels. `0` and floats are ignored on purpose |
 | `CoyotePattern` | **Int** | optional: `1` constant, `2` breathing, `3` staccato. Any other number is ignored |
 | `CoyoteStop` | Bool | `true` = emergency stop (stays latched in the program until you re-enable it there) |
 

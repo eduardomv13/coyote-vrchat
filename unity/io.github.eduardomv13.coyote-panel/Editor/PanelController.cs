@@ -1,4 +1,4 @@
-// The FX animator controller of the panel: 19 layers, all with Write Defaults on, merged into the avatar by Modular Avatar.
+// The FX animator controller of the panel: 20 layers, all with Write Defaults on, merged into the avatar by Modular Avatar.
 //
 // Two things learned the hard way in VRChat, both respected below:
 //  * When animating a vector property you must animate ALL its components (material._MainTex_ST.x/y/z/w,
@@ -29,8 +29,8 @@ namespace CoyotePanel.Editor
             void I(string n, int d = 0) { c.AddParameter(new AnimatorControllerParameter { name = n, type = AnimatorControllerParameterType.Int, defaultInt = d }); }
             void B(string n) { c.AddParameter(new AnimatorControllerParameter { name = n, type = AnimatorControllerParameterType.Bool, defaultBool = false }); }
             F(P_A); F(P_B); F(P_STRA); F(P_STRB); F(P_VALA_F); F(P_VALB_F); F(P_FREQ_F); F(P_ONE, 1f); F(P_BOOSTA_F); F(P_BOOSTB_F);
-            F(P_STRF); F(P_SQUF);
-            I(P_FREQ, 50); I(P_PATTERN, PATTERN_CONSTANT); I(P_VALA); I(P_VALB); I(P_BASEA); I(P_BASEB);
+            F(P_STRF); F(P_SQUF); F(P_SIZE, SIZE_DEFAULT);
+            I(P_FREQ, FREQ_REST); I(P_PATTERN, PATTERN_CONSTANT); I(P_VALA); I(P_VALB); I(P_BASEA); I(P_BASEB);
             B(P_GRABA); B(P_GRABB); B(P_POSEA); B(P_POSEB); B(P_GRABF); B(P_POSEF); B(P_SHOW); B(P_ANCHOR); B(P_ZERO); B(P_STOP); B(P_ZEROA); B(P_ZEROB); B(P_CUTA); B(P_CUTB);
             foreach (var tb in AllButtons) { B(TouchSelf(tb)); B(TouchOthers(tb)); }
 
@@ -77,7 +77,7 @@ namespace CoyotePanel.Editor
             PressLayer(c, "CoyotePad_PressA", new[] { TB_AMINUS, TB_APLUS }, new[] { BS_AMINUS, BS_APLUS });
             PressLayer(c, "CoyotePad_PressB", new[] { TB_BMINUS, TB_BPLUS }, new[] { BS_BMINUS, BS_BPLUS });
             PressLayer(c, "CoyotePad_PressZ", new[] { TB_AZERO, TB_BZERO }, new[] { BS_AZERO, BS_BZERO });
-            PressLayer(c, "CoyotePad_PressP", PatternButtons, PatternShapes);
+            PressLayer(c, "CoyotePad_PressP", PatternButtons, PatternShapes, PATTERN_HOLD);
 
             // ---- safety clamp at the ceiling (200)
             {
@@ -97,7 +97,7 @@ namespace CoyotePanel.Editor
                 t = Link(cb, idle); t.AddCondition(AnimatorConditionMode.Less, 201f, P_VALB);
             }
 
-            // ---- frequency slider: FREQ_MID at rest, FREQ_MAX at the right end, FREQ_MIN at the left end
+            // ---- frequency slider: FREQ_REST at rest, FREQ_MAX at the right end, FREQ_MIN at the left end
             FreqLayer(c, "CoyotePad_Freq");
 
             // ---- the pattern buttons, and the bright frame around the pattern in use
@@ -160,21 +160,25 @@ namespace CoyotePanel.Editor
                 subs.Add(DigitsTree(c, "B_Digit_O", P_VALB_F, 'O', 200));
                 subs.Add(DigitsTree(c, "B_Digit_T", P_VALB_F, 'T', 200));
                 subs.Add(DigitsTree(c, "B_Digit_H", P_VALB_F, 'H', 200));
-                subs.Add(DigitsTree(c, "F_Digit_O", P_FREQ_F, 'O', 100));
-                subs.Add(DigitsTree(c, "F_Digit_T", P_FREQ_F, 'T', 100));
-                subs.Add(DigitsTree(c, "F_Digit_H", P_FREQ_F, 'H', 100));
+                subs.Add(DigitsTree(c, "F_Digit_O", P_FREQ_F, 'O', 200));
+                subs.Add(DigitsTree(c, "F_Digit_T", P_FREQ_F, 'T', 200));
+                subs.Add(DigitsTree(c, "F_Digit_H", P_FREQ_F, 'H', 200));
                 // the thin marker shows the BOOST (0..BOOST_MAX) on the bar, whose printed scale is 0 ... +40
                 var ends = new[] { BAR_X0, BAR_X1 };
                 subs.Add(HandleTree(c, "A_Handle", P_BOOSTA_F, ROW_A, ends, new[] { 0f, BOOST_MAX }));
                 subs.Add(HandleTree(c, "B_Handle", P_BOOSTB_F, ROW_B, ends, new[] { 0f, BOOST_MAX }));
-                // ... and the one of the frequency bar the frequency, whose scale has its middle at FREQ_MID
-                subs.Add(HandleTree(c, "F_Handle", P_FREQ_F, ROW_F, new[] { BAR_X0, BAR_MID, BAR_X1 }, new float[] { FREQ_MIN, FREQ_MID, FREQ_MAX }));
+                // ... and the one of the frequency bar the frequency
+                subs.Add(HandleTree(c, "F_Handle", P_FREQ_F, ROW_F, ends, new float[] { FREQ_MIN, FREQ_MAX }));
                 foreach (var bt in subs) root.AddChild(bt);
                 var ch = root.children;
                 for (int i = 0; i < ch.Length; i++) ch[i].directBlendParameter = P_ONE;
                 root.children = ch;
                 s.motion = root;
             }
+
+            // ---- "Size" radial: scales Container. The parent constraint drives only its position and rotation, so the
+            //      scale is free, also while the panel is locked in the world
+            SizeLayer(c, "CoyotePad_Size");
 
             var layers = c.layers;
             for (int i = 0; i < layers.Length; i++) layers[i].defaultWeight = 1f;
@@ -308,21 +312,21 @@ namespace CoyotePanel.Editor
             }
         }
 
-        // The frequency slider. Its grip rests in the middle of the bar = FREQ_MID; while it is grabbed (or posed = locked in
-        // place) the frequency follows it, to FREQ_MAX at the right end (stretch) and FREQ_MIN at the left end (squish).
-        // Letting go puts it back in the middle, like the power sliders go back to the value from before.
+        // The frequency slider. Its grip rests at FREQ_REST; while it is grabbed (or posed = locked in place) the frequency
+        // follows it, to FREQ_MAX at the right end (stretch) and FREQ_MIN at the left end (squish).
+        // Letting go puts it back at FREQ_REST, like the power sliders go back to the value from before.
         //
         //   Idle --grabbed or posed--> Center <--> Right 1 <-> Right 2 (copy the stretch every frame)
         //                              Center <--> Left 1 <-> Left 2   (copy the squish every frame)
-        //   any of them --neither grabbed nor posed--> Release (FREQ_MID) --> Idle
+        //   any of them --neither grabbed nor posed--> Release (FREQ_REST) --> Idle
         static void FreqLayer(AnimatorController c, string name)
         {
             var sm = Layer(c, name);
             var idle = State(sm, "Idle", 0, 0);
             var center = State(sm, "Center", 1, 0);
             var rel = State(sm, "Release", 1, 2);
-            Driver(center, true).parameters.Add(SetV(P_FREQ, FREQ_MID));
-            Driver(rel, true).parameters.Add(SetV(P_FREQ, FREQ_MID));
+            Driver(center, true).parameters.Add(SetV(P_FREQ, FREQ_REST));
+            Driver(rel, true).parameters.Add(SetV(P_FREQ, FREQ_REST));
             foreach (var gate in new[] { P_GRABF, P_POSEF }) Link(idle, center).AddCondition(AnimatorConditionMode.If, 0, gate);
             System.Action<AnimatorState> letGo = delegate (AnimatorState s)
             {
@@ -338,7 +342,7 @@ namespace CoyotePanel.Editor
                 Link(center, s1).AddCondition(AnimatorConditionMode.Greater, STR_SRC_MIN, side.p);
                 foreach (var s in new[] { s1, s2 })
                 {
-                    Driver(s, true).parameters.Add(CopyRange(side.p, P_FREQ, STR_SRC_MIN, STR_SRC_MAX, FREQ_MID, side.end));
+                    Driver(s, true).parameters.Add(CopyRange(side.p, P_FREQ, STR_SRC_MIN, STR_SRC_MAX, FREQ_REST, side.end));
                     letGo(s);
                     Link(s, center).AddCondition(AnimatorConditionMode.Less, STR_SRC_MIN, side.p);
                     // exit time 0 + zero duration = a valid every-frame loop (see the note at the top of the file)
@@ -388,8 +392,9 @@ namespace CoyotePanel.Editor
             return t;
         }
 
-        // neighboring buttons: Idle / one of them pressed; each clip writes ALL of the layer's blendshapes
-        static void PressLayer(AnimatorController c, string name, string[] buttons, string[] shapes)
+        // neighboring buttons: Idle / one of them pressed; each clip writes ALL of the layer's blendshapes. With `sink` seconds
+        // the button goes in slowly and is all the way in after that time, so a finger sees how long it still has to stay
+        static void PressLayer(AnimatorController c, string name, string[] buttons, string[] shapes, float sink = 0f)
         {
             string path = "Container/Content/Static3D";
             var sm = Layer(c, name);
@@ -398,7 +403,10 @@ namespace CoyotePanel.Editor
                 var curves = new CV[shapes.Length];
                 for (int i = 0; i < shapes.Length; i++)
                     curves[i] = Curve(path, typeof(SkinnedMeshRenderer), "blendShape." + shapes[i], i == pressed ? 100f : 0f);
-                return ConstClip(c, "Cp_" + name + "_" + n, curves);
+                var made = ConstClip(c, "Cp_" + name + "_" + n, curves);
+                if (sink > 0f && pressed >= 0)
+                    AnimationUtility.SetEditorCurve(made, curves[pressed].B, AnimationCurve.Linear(0f, 0f, sink, 100f));
+                return made;
             };
             var idle = State(sm, "Idle", 0, 0); idle.motion = clip(-1, "Idle");
             for (int i = 0; i < buttons.Length; i++)
@@ -409,9 +417,11 @@ namespace CoyotePanel.Editor
             }
         }
 
-        // The pattern buttons: a touch writes the pattern's number to CoyotePattern, which the PC program reads. VRChat only
-        // sends a parameter when it CHANGES, so touching the pattern that is already lit (the program may be playing another
-        // one, chosen in its window) first writes 0, which the program ignores, and the number a moment later.
+        // The pattern buttons: a finger that STAYS on one for PATTERN_HOLD seconds writes the pattern's number to CoyotePattern,
+        // which the PC program reads; leaving sooner changes nothing (they are easy to brush by accident), and the next touch
+        // starts from zero. One hold is one change, however long the finger stays after it. VRChat only sends a parameter when it
+        // CHANGES, so holding the pattern that is already lit (the program may be playing another one, chosen in its window)
+        // first writes 0, which the program ignores, and the number a moment later.
         static void PatternLayer(AnimatorController c, string name)
         {
             var sm = Layer(c, name);
@@ -419,12 +429,19 @@ namespace CoyotePanel.Editor
             for (int i = 0; i < PatternButtons.Length; i++)
             {
                 int number = i + 1;
-                var set = State(sm, "Set " + number, 2, 2 * i);
-                var again = State(sm, "Again " + number, 1, 2 * i + 1);
+                var hold = State(sm, "Hold " + number, 1, 2 * i);
+                var set = State(sm, "Set " + number, 3, 2 * i);
+                var again = State(sm, "Again " + number, 2, 2 * i + 1);
                 Driver(set, true).parameters.Add(SetV(P_PATTERN, number));
                 Driver(again, true).parameters.Add(SetV(P_PATTERN, 0f));
-                foreach (var t in LinkOnTouch(idle, set, PatternButtons[i])) t.AddCondition(AnimatorConditionMode.NotEqual, number, P_PATTERN);
-                foreach (var t in LinkOnTouch(idle, again, PatternButtons[i])) t.AddCondition(AnimatorConditionMode.Equals, number, P_PATTERN);
+                LinkOnTouch(idle, hold, PatternButtons[i]);
+                LinkOffTouch(hold, idle, PatternButtons[i], 0f);         // first in the list: leaving always wins
+                foreach (var end in new[] { new { to = set, mode = AnimatorConditionMode.NotEqual }, new { to = again, mode = AnimatorConditionMode.Equals } })
+                {
+                    var t = Link(hold, end.to);
+                    t.AddCondition(end.mode, number, P_PATTERN);
+                    t.hasExitTime = true; t.exitTime = PATTERN_HOLD;     // a state without a motion lasts 1 s, so this is in seconds
+                }
                 var go = Link(again, set); go.hasExitTime = true; go.exitTime = TOUCH_DEBOUNCE;
                 LinkOffTouch(set, idle, PatternButtons[i], TOUCH_DEBOUNCE);
             }
@@ -508,6 +525,22 @@ namespace CoyotePanel.Editor
             var free = LinkOffTouch(blocked, idle, plus, 0f);
             free.AddCondition(AnimatorConditionMode.IfNot, 0, TouchSelf(minus));
             free.AddCondition(AnimatorConditionMode.IfNot, 0, TouchOthers(minus));
+        }
+
+        // ---------------------------------------------------------------- size
+        static void SizeLayer(AnimatorController c, string name)
+        {
+            var s = State(Layer(c, name), "Size", 0, 0);
+            var bt = new BlendTree { name = name, blendType = BlendTreeType.Simple1D, blendParameter = P_SIZE, useAutomaticThresholds = false };
+            AssetDatabase.AddObjectToAsset(bt, c);
+            var at = new[] { 0f, SIZE_DEFAULT, 1f };
+            var sizes = new[] { SIZE_MIN, 1f, SIZE_MAX };
+            for (int i = 0; i < at.Length; i++)
+                bt.AddChild(ConstClip(c, "Cp_Size_" + i,
+                    Curve("Container", typeof(Transform), "m_LocalScale.x", sizes[i]),
+                    Curve("Container", typeof(Transform), "m_LocalScale.y", sizes[i]),
+                    Curve("Container", typeof(Transform), "m_LocalScale.z", sizes[i])), at[i]);
+            s.motion = bt;
         }
 
         // ---------------------------------------------------------------- display

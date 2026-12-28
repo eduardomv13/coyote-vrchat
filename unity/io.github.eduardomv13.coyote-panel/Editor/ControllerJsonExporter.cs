@@ -45,7 +45,7 @@ namespace CoyotePanel.Editor
                 foreach (var b in AnimationUtility.GetCurveBindings(clip))
                 {
                     var c = AnimationUtility.GetEditorCurve(clip, b);
-                    parts.Add("{\"path\":" + Q(b.path) + ",\"prop\":" + Q(b.propertyName) + ",\"v\":" + N(c.keys[0].value) + "}");
+                    parts.Add("{\"path\":" + Q(b.path) + ",\"prop\":" + Q(b.propertyName) + ",\"v\":" + N(c.keys[c.length - 1].value) + (c.length > 1 ? ",\"over\":" + N(c.keys[c.length - 1].time) : "") + "}");
                 }
                 return "{\"clip\":" + Q(clip.name) + ",\"curves\":[" + string.Join(",", parts) + "]}";
             }

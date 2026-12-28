@@ -292,7 +292,7 @@ class ChannelPanel(Card):
 
         self.lbl_f = make_label(b, "", fg=TEXT)
         self.lbl_f.pack(fill="x")
-        self.s_f = GoldSlider(b, 1, 100, resolution=1, command=self._on_freq)
+        self.s_f = GoldSlider(b, 1, 200, resolution=1, command=self._on_freq)
         self.s_f.pack(fill="x")
         # no pulse width slider: every pulse goes out at full width (control.PULSE_WIDTH)
 
@@ -1250,17 +1250,20 @@ class RemotePeopleCard(Card):
         self.rows_frame = tk.Frame(b, bg=PANEL)
         self.rows_frame.pack(fill="x")
         self.rows = {}
-        self._shown = None
         self.lbl_events = make_label(b, "", fg=DIM, font=(FONT, 9), wraplength=330, justify="left")
         self.lbl_events.pack(fill="x", pady=(8, 0))
 
     def refresh(self, st):
-        key = [(p["who"], p["state"]) for p in st["people"]]
-        if key != self._shown:
-            self._shown = key
-            for row in self.rows.values():
+        # only the rows that changed are made again: a click on a button is lost if the button is replaced before it is released,
+        # and somebody may ask to join at the very moment another person is being removed
+        now = {p["who"]: p for p in st["people"]}
+        for who, row in list(self.rows.items()):
+            if who not in now or now[who]["state"] != row["state"]:
                 row["frame"].destroy()
-            self.rows = {p["who"]: self._row(p) for p in st["people"]}
+                del self.rows[who]
+        for who, p in now.items():
+            if who not in self.rows:
+                self.rows[who] = self._row(p)
         for p in st["people"]:
             if p["state"] == "waiting":
                 text, color = f"{p['name']} wants to join", GOLD_HI
@@ -1282,7 +1285,7 @@ class RemotePeopleCard(Card):
             make_button(frame, "Remove", lambda: remote.refuse(who), "danger").pack(side="right", padx=(4, 0))
         label = make_label(frame, "", font=(FONT, 10, "bold"), wraplength=190, justify="left")
         label.pack(side="left", fill="x", expand=True)
-        return {"frame": frame, "label": label}
+        return {"frame": frame, "label": label, "state": p["state"]}
 
 
 class RemoteLimitsCard(Card):
@@ -1308,6 +1311,8 @@ class RemoteLimitsCard(Card):
         self.v_b = tk.BooleanVar(value=s.remote_channel_b)
         make_check(row, "A", self.v_a, self._checks).pack(side="left", padx=(8, 0))
         make_check(row, "B", self.v_b, self._checks).pack(side="left", padx=(8, 0))
+        self.v_hz = tk.BooleanVar(value=s.remote_hz)
+        make_check(b, "Let them choose the frequency (Hz)", self.v_hz, self._checks).pack(fill="x", pady=(4, 0))
         self.v_chat = tk.BooleanVar(value=s.remote_chatbox)
         make_check(b, "Say each shock in the VRChat chatbox", self.v_chat, self._checks).pack(fill="x", pady=(4, 0))
         make_label(b, "Power is a percentage of the channel's ceiling (Coyote settings). The rise limit and STOP ALL apply too, "
@@ -1323,11 +1328,11 @@ class RemoteLimitsCard(Card):
         elif key == "remote_max_s":
             set_text(lbl, f"Maximum duration: {v:.0f} s   (up to 30)")
         else:
-            set_text(lbl, f"Pause between shocks: {v:.0f} s")
+            set_text(lbl, f"Pause between shocks: {v:.0f} s   (on each channel)")
 
     def _checks(self):
         self.app.engine.configure_remote(remote_channel_a=bool(self.v_a.get()), remote_channel_b=bool(self.v_b.get()),
-                                         remote_chatbox=bool(self.v_chat.get()))
+                                         remote_hz=bool(self.v_hz.get()), remote_chatbox=bool(self.v_chat.get()))
 
     def refresh(self):
         s = self.app.engine.settings
@@ -1449,8 +1454,8 @@ class DpsRangeCard(Card):
 class DpsFrequencyCard(DpsRangeCard):
     def __init__(self, parent, app):
         super().__init__(parent, app, "DISTANCE → FREQUENCY", (
-            ("dps_freq_far_hz", 1, 100, 1, lambda v: f"At the entrance: {v:.0f} Hz"),
-            ("dps_freq_near_hz", 1, 100, 1, lambda v: f"All the way in: {v:.0f} Hz"),
+            ("dps_freq_far_hz", 1, 200, 1, lambda v: f"At the entrance: {v:.0f} Hz"),
+            ("dps_freq_near_hz", 1, 200, 1, lambda v: f"All the way in: {v:.0f} Hz"),
         ), "The power stays the one on the panel.")
         self.v_silent = tk.BooleanVar(value=app.engine.settings.dps_freq_silent_idle)
         make_check(self.body, "Silent while nothing is connected", self.v_silent, self._silent).pack(fill="x")

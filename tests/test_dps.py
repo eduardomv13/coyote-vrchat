@@ -522,7 +522,7 @@ class SettingsCleaning(unittest.TestCase):
                      dps_release_ms="x", dps_sockets=[{"name": " A "}, {"name": "A"}, {"name": ""}, "junk",
                                                        {"name": "B", "a": False, "b": False}]).validate()
         self.assertEqual((s.dps_freq_far_hz, s.dps_freq_near_hz, s.dps_socket_range_cm, s.dps_release_ms),
-                         (1, 100, 45, 300))
+                         (1, 200, 45, 300))
         self.assertFalse(hasattr(s, "dps_plug_start_cm"))   # a plug now starts exactly at the entrance
         self.assertEqual(s.dps_sockets, [{"name": "A", "a": True, "b": True}, {"name": "B", "a": False, "b": False}])
 

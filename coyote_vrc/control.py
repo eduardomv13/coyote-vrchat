@@ -129,6 +129,7 @@ class Controller:
         # Shock overlay: until `shock_until[i]`, channel i never goes below shock_level[i] (see start_shocks)
         self.shock_level: list[float] = [0.0, 0.0]
         self.shock_until: list[float] = [0.0, 0.0]
+        self.shock_hz: list[Optional[float]] = [None, None]    # the frequency of that shock; None = the channel's own
         # DPS: the sensor readings and the chosen mode (not saved: it always starts off)
         self.dps = dps.DpsTracker(settings, clock)
         self.dps_mode = dps.MODE_OFF
@@ -260,6 +261,7 @@ class Controller:
     def _clear_shock_locked(self) -> None:
         self.shock_level = [0.0, 0.0]
         self.shock_until = [0.0, 0.0]
+        self.shock_hz = [None, None]
 
     def _expire_shock(self, now: float) -> None:
         """Clears the channels whose shock time is up (the caller holds the lock)."""
@@ -267,6 +269,7 @@ class Controller:
             if self.shock_until[i] and now >= self.shock_until[i]:
                 self.shock_until[i] = 0.0
                 self.shock_level[i] = 0.0
+                self.shock_hz[i] = None
                 self.log(f"Shock ended on {'AB'[i]}")
 
     def shock_active(self, ch=None) -> bool:
@@ -281,13 +284,15 @@ class Controller:
         """Starts timed shocks, each channel with its own level and its own duration: `plan` is
         {"A": (level, seconds), "B": (level, seconds)} (one or both). For its `seconds` a channel never goes below its
         `level`. It is a MINIMUM, so it never lowers what the window, VRChat or the AI already ask for. The ceiling, the rise
-        limit and the emergency stop apply. All or nothing: it refuses if any of the channels is already shocking."""
+        limit and the emergency stop apply. All or nothing: it refuses if any of the channels is already shocking.
+        (level, seconds, hz) also gives the channel that frequency while the shock lasts; then it has its own again."""
         if not isinstance(plan, dict) or not plan:
             raise ControlError("no shock requested")
         wanted = {}
-        for ch, (level, seconds) in plan.items():
+        for ch, (level, seconds, *rest) in plan.items():
             (i,) = channels_from(ch)
-            wanted[i] = (_number(level, "intensity"), _number(seconds, "seconds"))
+            hz = None if not rest or rest[0] is None else max(protocol.MIN_HZ, min(protocol.MAX_HZ, _number(rest[0], "frequency")))
+            wanted[i] = (_number(level, "intensity"), _number(seconds, "seconds"), hz)
         with self._lock:
             if self.estopped:
                 raise ControlForbidden("EMERGENCY STOP active — re-enable it from the GUI")
@@ -298,13 +303,14 @@ class Controller:
                 raise ControlError("a shock is already running on " + _names(busy))
             result, parts = {}, []
             for i in sorted(wanted):
-                v, secs = wanted[i]
+                v, secs, hz = wanted[i]
                 applied = max(0.0, min(float(self.cap("gui", i)), v))
                 duration = max(0.0, min(float(SHOCK_MAX_SECONDS), secs))
                 self.shock_level[i] = applied
                 self.shock_until[i] = now + duration
+                self.shock_hz[i] = hz
                 result["AB"[i]] = {"applied": applied, "seconds": duration, "clamped": applied != v or duration != secs}
-                parts.append(f"{'AB'[i]} at {applied:.0f} for {duration:.0f} s")
+                parts.append(f"{'AB'[i]} at {applied:.0f} for {duration:.0f} s" + (f", {hz:.0f} Hz" if hz is not None else ""))
             self.log(f"SHOCK ({source}): " + ", ".join(parts))
         self.changed()
         return result
@@ -492,9 +498,11 @@ class Controller:
                     self.dps_effective[i] = (level, hz)
                 else:
                     self.dps_effective[i] = (None, None)
-                base_hz.append(hz)
                 if self._channel_shocking(i, now) and not self.estopped:
                     target = max(target, min(self.shock_level[i], float(cap)))  # a minimum, never a reduction
+                    if self.shock_hz[i] is not None:
+                        hz = self.shock_hz[i]
+                base_hz.append(hz)
                 c.rise = min(c.rise + up * dt, up * max(dt, RAMP_BURST_S))
                 if self.estopped:
                     c.target = 0.0

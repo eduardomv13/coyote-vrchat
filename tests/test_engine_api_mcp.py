@@ -93,8 +93,8 @@ class ApiTests(EngineCase):
         status, r = self.call("POST", "/intensity", {"channel": "A", "value": 120})
         self.assertEqual((status, r["applied"], r["clamped"]), (200, 50.0, True))
         self.assertEqual(self.target("A"), 50.0)
-        status, r = self.call("POST", "/frequency", {"channel": "B", "hz": 150})
-        self.assertEqual((status, r["applied"]), (200, 100.0))
+        status, r = self.call("POST", "/frequency", {"channel": "B", "hz": 250})
+        self.assertEqual((status, r["applied"]), (200, 200.0))
         status, r = self.call("POST", "/width", {"width": 60})   # the pulse width is fixed at 100: no route any more
         self.assertEqual(status, 404)
         status, r = self.call("POST", "/pattern", {"name": "heartbeat", "speed": 1.5, "channels": "AB"})
@@ -207,7 +207,7 @@ class OscIntegration(EngineCase):
         time.sleep(0.3)
         self.assertEqual((self.freq("A"), self.freq("B")), (40.0, 40.0))
         self.send(osc.encode_message("/avatar/parameters/CoyoteFreq", 999))
-        self.assertTrue(wait_for(lambda: self.freq("A") == 100.0))
+        self.assertTrue(wait_for(lambda: self.freq("A") == 200.0))
 
     def test_frequency_parameter_works_during_emergency_stop_without_unlocking_intensity(self):
         self.engine.emergency_stop("gui")
@@ -283,7 +283,7 @@ class SettingsTests(unittest.TestCase):
                      osc_port=70000, default_freq_hz=999).validate()
         self.assertEqual((s.max_intensity_a, s.max_intensity_b, s.width_balance_a, s.width_balance_b, s.ai_cap,
                           s.osc_port, s.default_freq_hz),
-                         (200, 0, 255, 0, 0, 65535, 100.0))
+                         (200, 0, 255, 0, 0, 65535, 200.0))
 
     def test_unknown_keys_ignored(self):
         with tempfile.TemporaryDirectory() as d:
